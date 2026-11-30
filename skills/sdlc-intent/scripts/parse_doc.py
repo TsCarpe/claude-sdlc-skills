@@ -7,6 +7,12 @@
 设计要点：
   - 锚点 = 飞书原生块 ID（DocxXML 每个元素自带 id），重推稳定，无需自造 ID 体系
   - 结构切分纯确定性（html.parser），无 LLM 参与
+  - 内联保真：加粗/删除线/用户提及/文档引用/网页链接保持在原文位置；文档引用与网页链接
+    落为 [标题或锚文本](URL)（文档引用的域名取 --url；file-type 未登记路径前缀时只留 @标题，
+    links= 行报 unmapped= 计数）；citation 容器（<cite type="citation">，内装 <a> 链接）按
+    子节点递归渲染，不再折成光杆 @
+  - 引用清单（--refs-out）：树上全部文档引用/网页链接 → 结构化 sidecar（refs-links JSON，
+    含宿主块定位与 ±40 字上下文），供体检阶段按需下钻（见 references/external-refs.md）
   - 媒体（图片/附件/画板缩略图）经 lark-cli docs +media-download 落盘，mediaId=内容哈希
   - 评论：宿主块 comment-refs="cN" + reference_map.comments[cN].data 完整评论串 → comment 块
   - 内容守恒自检（conservation-v1）：解析产物与原文字符流对账，失败 exit 2 不落盘
@@ -16,7 +22,7 @@
 
 用法：
   parse_doc.py --xml content.xml --refmap refmap.json --out doc.json \
-               --media-dir media/ [--download] [--url <来源URL>] [--md fallback.md]
+               --media-dir media/ [--refs-out refs-links.json] [--download] [--url <来源URL>] [--md fallback.md]
   parse_doc.py --self-test
 """
 import argparse
@@ -32,8 +38,9 @@ import tempfile
 from collections import Counter
 from html import unescape
 from html.parser import HTMLParser
+from urllib.parse import urlsplit
 
-GENERATOR = "sdlc-intent/parse_doc.py 0.6.1"
+GENERATOR = "sdlc-intent/parse_doc.py 0.8.0"
 VOID_TAGS = {"img", "source", "col", "br", "hr", "colgroup"}
 # 单元格内由子块承载的结构（文本不进 cells，防双计）：list/图/附件/画板 + 分栏容器 + 嵌套表
 # 块级子元素白名单（由子块承载，宿主 text 不收——防双计；表格单元格/列表项/标题共用）：
@@ -45,18 +52,28 @@ KEEP_IN_TABLE_CELL = {"ol", "ul", "img", "figure", "whiteboard", "grid", "column
 
 
 # ---------------------------------------------------------------- tree builder
+TEXT = "#text"   # 有序文本片段节点（TreeBuilder 为每段裸文本生成，保内联元素与文本的相对顺序）
+
+
 class Node:
     __slots__ = ("tag", "attrs", "children", "text")
 
-    def __init__(self, tag, attrs=None):
+    def __init__(self, tag, attrs=None, text=""):
         self.tag = tag
         self.attrs = attrs or {}
         self.children = []
-        self.text = ""
+        self.text = text
 
 
 class TreeBuilder(HTMLParser):
-    """宽容的标签树构建器（DocxXML 是转义良好的类 XML，此处按 HTML 规则解析即可）"""
+    """宽容的标签树构建器（DocxXML 是转义良好的类 XML，此处按 HTML 规则解析即可）
+
+    裸文本有两条去处，缺一不可：
+    - 有序片段：每段 data 生成一个 TEXT 子节点按到达顺序挂进 children——内联元素
+      （b/del/cite/a）与文本的相对顺序靠它保真，内联渲染只读 children
+    - 聚合视图 node.text：同一份文本按「父节点直接裸文本」累加——供「有没有直接裸文本 /
+      直接裸文本有多长」这类存在性判定使用（_whole_bold、code/checkbox/whiteboard 取全文）
+    """
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -78,10 +95,10 @@ class TreeBuilder(HTMLParser):
             self._newline()
 
     def _newline(self):
-        # br 语义 = 裸文本流的换行。data 按 += 追加，\n 落在流位置天然保序；此前 br 夹在
-        # 两段 data 之间时换行信息被 text 拼接吞掉——code 块换行/段中软换行失真的根因。
-        # 消费面安全：inline_text 的 br 分支不再命中（br 无 text/children），其输出本就含 \n
-        self.stack[-1].text += "\n"
+        # br 语义 = 裸文本流的换行，与 data 同款双写（有序片段 + 聚合视图），落在流位置天然保序。
+        node = self.stack[-1]
+        node.text += "\n"
+        node.children.append(Node(TEXT, text="\n"))
 
     def handle_endtag(self, tag):
         for i in range(len(self.stack) - 1, 0, -1):
@@ -91,7 +108,9 @@ class TreeBuilder(HTMLParser):
 
     def handle_data(self, data):
         if data:
-            self.stack[-1].text += data
+            node = self.stack[-1]
+            node.text += data
+            node.children.append(Node(TEXT, text=data))
 
 
 def parse_tree(xml_text):
@@ -101,73 +120,237 @@ def parse_tree(xml_text):
 
 
 # ---------------------------------------------------------------- inline text
-def _cite_name(attrs):
-    """cite 展开文本：@user-name（无则 @user-id）——inline_text/_collect/plain_text/守恒原文侧四处同款"""
-    return f"@{attrs.get('user-name') or attrs.get('user-id') or ''}".strip()
+# 文档引用的 file-type → 飞书访问路径前缀。只登记有依据的三项；未登记的类型不拼 URL
+# （降级为「@标题」，links= 行 unmapped= 计数），等真实样本实证后再补，不凭猜测：
+#   wiki    — 黄金样本 region-score 的 mention_doc.url 实证（/wiki/<token>）
+#   sheets  — lark-cli 文档记载 `<cite file-type="sheets">`，访问路径 /sheets/<token>
+#   bitable — lark-cli 文档记载 `<cite file-type="bitable">`，访问路径 /base/<token>
+#   docx    — 未登记（取证中）：`file-type="docx"` 这个取值在 golden 样本、lark-cli 文档、
+#             server 仓实测均零出现（--doc 支持 /docx/ 只证明前缀，证明不了取值）；取到含
+#             docx 引用的真实 fetch XML 实证后再按 /docx/<token> 登记
+_DOC_PATH = {"wiki": "wiki", "sheets": "sheets", "bitable": "base"}
+_cite_base = ""   # 文档引用 URL 的 scheme://host（来源文档域名；set_cite_base 按 --url 设置）
+
+
+def set_cite_base(url):
+    """按来源 URL 设置文档引用的域名；无 scheme/host（未传 --url）时置空 → 相对路径。"""
+    global _cite_base
+    parts = urlsplit(str(url or ""))
+    _cite_base = f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
+
+
+def _cite_url(attrs):
+    prefix = _DOC_PATH.get(str(attrs.get("file-type") or ""))
+    doc_id = str(attrs.get("doc-id") or "").strip()
+    return f"{_cite_base}/{prefix}/{doc_id}" if prefix and doc_id else ""
+
+
+def _md_link(text, url):
+    """[文本](URL)；文本为空或与 URL 相同时只输出 URL。URL 含空格/括号时用 <URL> 形态。"""
+    text, url = text.strip(), url.strip()
+    if not url:
+        return text
+    if not text or text == url:
+        return url
+    text = text.replace("[", "\\[").replace("]", "\\]")
+    return f"[{text}](<{url}>)" if re.search(r"[\s()]", url) else f"[{text}]({url})"
+
+
+def _cite_render(node, plain=False):
+    """cite 展开文本（内联渲染/标题/表头判定/守恒原文侧四处同款）：
+    用户提及 → @user-name（无则 @user-id）；文档引用 → [标题](URL)，file-type 未登记
+    路径前缀时只留 @标题；citation 容器（无用户/文档 id、子节点为 <a> 链接的参考文献
+    容器，lark 写入规范形态——真实 fetch 输出未观测，防御性支持）→ 按子节点内联递归
+    渲染；空容器 → 空串。文档引用/用户提及两态不区分 plain（与旧行为一致：标题、
+    表头判定里的引用同为链接文本形态）。"""
+    attrs = node.attrs
+    if "user-id" in attrs or "user-name" in attrs:
+        return f"@{attrs.get('user-name') or attrs.get('user-id') or ''}".strip()
+    doc_id = str(attrs.get("doc-id") or "").strip()
+    if doc_id:
+        title = re.sub(r"\s+", " ", str(attrs.get("title") or "")).strip()
+        url = str(attrs.get("url") or "").strip() or _cite_url(attrs)
+        return _md_link(title, url) if url else f"@{title or doc_id}"
+    return _inline(node, plain)
+
+
+def count_links(root):
+    """全文链接统计（控制台 links= 行；只报告，不影响产物）：
+    doc=文档引用已展开 / unmapped=文档引用未登记路径前缀（降级 @标题）/ web=网页链接
+    （含 citation 容器内的 <a>——容器本身不计 doc/users，与 _cite_render 三态同口径）/
+    users=用户提及；未知空 cite 不计数"""
+    stats = {"doc": 0, "web": 0, "users": 0, "unmapped": 0}
+
+    def walk(n):
+        if n.tag == "cite":
+            if "doc-id" in n.attrs:
+                stats["doc" if (n.attrs.get("url") or _cite_url(n.attrs)) else "unmapped"] += 1
+            elif "user-id" in n.attrs or "user-name" in n.attrs:
+                stats["users"] += 1
+            else:  # citation 容器：不计 doc/users，子 <a> 按 web 计
+                for c in n.children:
+                    walk(c)
+            return
+        if n.tag == "a" and n.attrs.get("href"):
+            stats["web"] += 1
+        for c in n.children:
+            walk(c)
+
+    walk(root)
+    return stats
+
+
+# ---------------------------------------------------------------- refs sidecar（--refs-out）
+def collect_refs(root):
+    """引用清单收集：树上全部文档引用（cite@doc-id）与网页链接（a@href）按原文序各一条，
+    用户提及不入清单；citation 容器不占条目、其子 <a> 各计一条 web。
+    每条带 _needle（与产物侧同款的渲染串），供 attach_ref_hosts 定位宿主块。"""
+    refs = []
+
+    def walk(n):
+        if n.tag == "cite" and "doc-id" in n.attrs:
+            attrs = n.attrs
+            url = str(attrs.get("url") or "").strip() or _cite_url(attrs)
+            refs.append({"kind": "doc", "title": re.sub(r"\s+", " ", str(attrs.get("title") or "")).strip(),
+                         "url": url or None, "docId": str(attrs.get("doc-id") or ""),
+                         "fileType": str(attrs.get("file-type") or ""),
+                         "state": "linked" if url else "unmapped",
+                         "_needle": _cite_render(n)})
+            return
+        if n.tag == "a" and str(n.attrs.get("href") or "").strip():
+            href = str(n.attrs.get("href")).strip()
+            refs.append({"kind": "web", "title": _inline(n, plain=True).strip(), "url": href,
+                         "docId": None, "fileType": None, "state": "linked",
+                         "_needle": _md_link(_inline(n), str(n.attrs.get("href") or ""))})
+            return
+        for c in n.children:
+            walk(c)
+
+    walk(root)
+    return refs
+
+
+def attach_ref_hosts(refs, blocks):
+    """引用条目回挂宿主块：_needle 在产物块的可检索文本（块 text + cells 全列 + 评论
+    thread/quote）中逐块匹配；同一块内多次出现依收集序消费——同一 wiki 被两处引用时
+    各归各宿主块，不都挂到第一个。匹配不到（引用落在推断表头行、无宿主块等）→
+    blockId 置 None、context 空，不臆造定位。context ±40 字 = report-template 引文
+    ≤20 字的两倍上下文，供人读定位。"""
+    corpus = []
+    for b in blocks:
+        texts = [b.get("text") or ""]
+        cells = b.get("cells")
+        if isinstance(cells, list):
+            texts += [str(c) for c in cells]
+        if b.get("type") == "comment":
+            texts += [str(m.get("text") or "") for m in (b.get("thread") or [])]
+            texts.append(b.get("quote") or "")
+        corpus.append((b, "\n".join(texts)))
+    used = {}  # (block_id, needle) → 已消费到的位置
+    for r in refs:
+        needle = r.pop("_needle")
+        hit = None
+        if needle:
+            for b, text in corpus:
+                key = (b["id"], needle)
+                pos = text.find(needle, used.get(key, 0))
+                if pos >= 0:
+                    used[key] = pos + len(needle)
+                    hit = (b, text, pos)
+                    break
+        if hit is None:
+            r["blockId"], r["blockType"], r["path"], r["context"] = None, None, None, ""
+            continue
+        b, text, pos = hit
+        r["blockId"] = b["id"]
+        r["blockType"] = b["type"]
+        r["path"] = b.get("path")
+        r["context"] = text[max(0, pos - 40):pos + len(needle) + 40]
+    return refs
 
 
 _AT_TAIL_RE = re.compile(r"(?:\s*@[^\s@，,；;、]{1,40})+\s*$")
 
 
 def _strip_at_tail(t):
-    """剥尾部 @提及（cite 展开）：「系统设置@张三@李四」→「系统设置」（rowTitle 提取用，≥0.6）。
+    """剥尾部 @提及（用户提及展开）：「系统设置@张三@李四」→「系统设置」（rowTitle 提取用，≥0.6）。
     仅尾部（正文中段 @ 不动）；与平台前端 docview.stripAtMentions 同则。"""
     return _AT_TAIL_RE.sub("", str(t).strip()).strip()
 
 
-def inline_text(node, skip_keep=False):
-    """元素内联内容 → markdown 风格文本（cite→@用户，b→**，del→~~，br→换行）。
-    skip_keep=True 时跳过 KEEP 块级子元素子树（由子块承载，宿主 text 防双计）"""
+# 切段时各自成段的块级标签；其余标签按内联处理（与相邻文本聚为一段）。
+# source（附件卡片，空标签）必须独立成段：聚进文本段后单元格会把它当纯文本吞掉
+_BLOCK_TAGS = KEEP_IN_TABLE_CELL | {"p", "title", "li", "tr", "td", "th", "thead", "tbody", "tfoot",
+                                    "caption", "hr", "source"} | {f"h{n}" for n in range(1, 10)}
+
+
+def _segments(node):
+    """按原文顺序把 node 的子节点切段：块级元素各自成段，相邻的裸文本与内联元素聚为一段。
+    段是临时节点（tag=#segment，children 为其成员），块级元素原样返回。"""
+    run = None
+    for c in node.children:
+        if c.tag in _BLOCK_TAGS:
+            if run is not None:
+                yield run
+            yield c
+            run = None
+        elif run is None:
+            run = Node("#segment")
+            run.children.append(c)
+        else:
+            run.children.append(c)
+    if run is not None:
+        yield run
+
+
+def _inline(node, plain=False):
+    """段（或内联元素）内按原文顺序渲染：文本→原文、cite→_cite_render、a→[锚文本](href)、
+    b→**…**、del→~~…~~、其余标签透明递归；plain=True 不输出 markdown 标记。
+    br 节点自身不输出——换行由紧随其后的文本片段承载（TreeBuilder._newline）。"""
     out = []
 
-    def walk(n):
-        if n.text:
-            out.append(n.text)
+    def emit(n):
         for c in n.children:
-            if skip_keep and c.tag in KEEP_IN_TABLE_CELL:
-                continue
-            if c.tag == "cite":
-                out.append(_cite_name(c.attrs))
-            elif c.tag == "b":
-                inner = _collect(c)
-                out.append(f"**{inner}**" if inner.strip() else inner)
-            elif c.tag == "del":
-                inner = _collect(c)
-                out.append(f"~~{inner}~~" if inner.strip() else inner)
-            elif c.tag == "br":
-                out.append("\n")
-            else:
-                walk(c)
+            if c.tag == TEXT:
+                out.append(c.text)
+            elif c.tag == "cite":
+                out.append(_cite_render(c, plain))
+            elif c.tag == "a":
+                inner = _inline(c, plain)
+                out.append(inner if plain else _md_link(inner, str(c.attrs.get("href") or "")))
+            elif c.tag in ("b", "del") and not plain:
+                inner = _inline(c)
+                mark = "**" if c.tag == "b" else "~~"
+                out.append(f"{mark}{inner}{mark}" if inner.strip() else inner)
+            elif c.tag != "br":
+                emit(c)
 
-    walk(node)
-    return re.sub(r"[ \t]+", " ", "".join(out)).strip()
+    emit(node)
+    return "".join(out)
 
 
-def _collect(node):
-    buf = [node.text]
-    for c in node.children:
-        if c.tag == "cite":
-            buf.append(_cite_name(c.attrs))
-        else:
-            buf.append(_collect(c))
-    return "".join(buf)
+def inline_text(node, skip_keep=False):
+    """元素内联内容 → markdown 风格文本，内联元素保持在原文位置
+    （cite→@用户 / [标题](URL)，a→[锚文本](URL)，b→**，del→~~，br→换行）；
+    node 含块级子元素时逐段渲染、按原文顺序拼接。
+    skip_keep=True 时跳过 KEEP 块级子元素子树（由子块承载，宿主 text 防双计）"""
+    parts = (_inline(seg) for seg in _segments(node)
+             if not (skip_keep and seg.tag in KEEP_IN_TABLE_CELL))
+    return re.sub(r"[ \t]+", " ", "".join(parts)).strip()
 
 
 def plain_text(node):
-    buf = [node.text]
-    for c in node.children:
-        if c.tag == "cite":
-            buf.append(_cite_name(c.attrs))
-        else:
-            buf.append(plain_text(c))
-    return re.sub(r"\s+", " ", "".join(buf)).strip()
+    """无 markdown 标记的纯文本（标题/表头/行标签与各类存在性、字数判定用）"""
+    return re.sub(r"\s+", " ", _inline(node, plain=True)).strip()
 
 
 # ---------------------------------------------------------------- conservation (v1)
 # 守恒契约（双仓共享，平台侧落库终检复算同口径）：
 #   归一化 = 字符流剔除 * ~ 与全部空白 → 排序 → sha256（字符多重集合的规范指纹，顺序无关）
-#   原文侧 = 树上全部 text 节点 + cite 展开（_cite_name 同款）+ img@caption（strip；figure/source/
-#            whiteboard 无 caption 不收）+ 排除 thead 子树与无 thead 表的推断表头行
+#   原文侧 = 树上全部裸文本片段（TEXT 节点）+ cite 展开（_cite_render 同款：用户提及 @用户名、
+#            文档引用 [标题](URL)、citation 容器按子 <a> 同款递归）+ a 的 [锚文本](href)
+#            （与产物侧同款渲染，[]() 与 URL 字符双侧对称）+ img@caption（strip；
+#            figure/source/whiteboard 无 caption 不收）+ 排除 thead 子树与无 thead 表的推断表头行
 #            （_table_header 判定，与产物侧进 head 不收对称）
 #   产物侧 = 全部块 text、cells 全列、image 块 caption；comment 块（来自 refmap，原文无正文）与
 #            table-row 的 head（每行重复挂载，收则多重计数）不收；path/rowLabel/ordinal/marker/
@@ -235,14 +418,21 @@ def source_text_stream(root):
             for c in n.children:
                 walk(c, header_tr)
             return
+        if n.tag == TEXT:
+            buf.append(n.text)
+            return  # 裸文本只从有序片段收一次（聚合视图 n.text 是同一份文本，不重复收）
+        if n.tag == "br":
+            return  # 换行由紧随其后的文本片段承载
         if n.tag == "cite":
-            buf.append(_cite_name(n.attrs))
-            return  # 名字来自属性；cite 子树不收（与 inline_text 同款）
+            buf.append(_cite_render(n))
+            return  # 文本来自属性或子节点同款渲染；cite 子树不再单独收（防双计）
         if n.tag == "img":
             buf.append((n.attrs.get("caption") or "").strip())
             return  # img 无子内容；figure/source/whiteboard 无 caption 不收
-        if n.text:
-            buf.append(n.text)
+        if n.tag == "a":
+            href = str(n.attrs.get("href") or "")
+            buf.append(_inline(n) if not href else _md_link(_inline(n), href))
+            return
         for c in n.children:
             walk(c, skip)
 
@@ -332,6 +522,8 @@ class DocParser:
         self.headings = []       # [(level, text)]
         self.url, self.document_id, self.revision_id = url, document_id, revision_id
         self._syn = 0
+        self.link_stats = None   # 全文链接统计（walk 入口对根节点统计一次；见 count_links）
+        set_cite_base(url)
 
     # ---- helpers
     def emit(self, block):
@@ -357,24 +549,21 @@ class DocParser:
 
     # ---- top-level walk
     def walk(self, node, parent_id=None, marker_chain=()):
+        if self.link_stats is None:  # 首次调用即文档根；dispatch 的兜底递归不重复统计
+            self.link_stats = count_links(node)
         for c in node.children:
             self.dispatch(c, parent_id=parent_id, marker_chain=marker_chain)
 
     def heading_text(self, node):
         """标题直接内联文本：块级子元素（KEEP 白名单）子树跳过，文本不折进标题——
         b/del 内联标记走 plain_text 同口径（标题不收 **/~~，与旧行为一致）"""
-        buf = [node.text or ""]
-        for c in node.children:
-            if c.tag in KEEP_IN_TABLE_CELL:
-                continue
-            if c.tag == "cite":
-                buf.append(_cite_name(c.attrs))
-            else:
-                buf.append(plain_text(c))
-        return re.sub(r"\s+", " ", "".join(buf)).strip()
+        parts = (plain_text(seg) for seg in _segments(node) if seg.tag not in KEEP_IN_TABLE_CELL)
+        return re.sub(r"\s+", " ", "".join(parts)).strip()
 
     def dispatch(self, node, parent_id=None, marker_chain=()):
         tag = node.tag
+        if tag == TEXT:
+            return  # 裸文本片段只经所在段渲染，不独立成块
         if tag in ("title",):
             self.emit({"id": self.block_id(node) or self.new_id(), "type": "title",
                        "text": plain_text(node), "path": plain_text(node)})
@@ -410,8 +599,19 @@ class DocParser:
                 elif c.tag in KEEP_IN_TABLE_CELL:
                     # p 内嵌块级子元素（ul/ol/img/figure/whiteboard/grid/…）由子块承载——
                     # 此前 p 分支不递归，内嵌列表整列表丢块、文本被 inline_text 压扁进段落
-                    # （守恒自检恒真盲区，oracle 块计数是唯一暴露面）
+                    # （守恒恒真盲区，oracle 块计数是唯一暴露面）
                     self.dispatch(c, parent_id=pid or parent_id)
+            return
+        if tag == "cite" and not ("doc-id" in node.attrs or "user-id" in node.attrs
+                                  or "user-name" in node.attrs):
+            # 块级 citation 容器（参考文献，防御性——真实 fetch 未观测）：子 <a> 链接折成
+            # 一段 paragraph 成块。不发此块则原文侧（source_text_stream 同款渲染）已收链接
+            # 文本而产物侧无块承载，守恒必 exit 2
+            t = inline_text(node)
+            if t:
+                self.emit({"id": self.block_id(node) or self.new_id(), "type": "paragraph",
+                           "text": t, "path": self.path_of(), "parent": parent_id,
+                           "comments": node.attrs.get("comment-refs")})
             return
         if tag in ("ol", "ul"):
             self.walk_list(node, parent_id=parent_id, marker_chain=marker_chain)
@@ -439,9 +639,10 @@ class DocParser:
         if tag == "blockquote":
             # quote(15)/quote_container(34)：lark-cli XML = <blockquote><p>…</p>…</blockquote>
             # ——此前容器兜底折成 paragraph（顶层）或吸进 li.text（li 内），块型还原丢失
-            parts = [plain_text(c) for c in node.children if plain_text(c)]
+            parts = (plain_text(seg) for seg in _segments(node))
             self.emit({"id": self.block_id(node) or self.new_id(), "type": "quote",
-                       "text": "\n".join(parts), "path": self.path_of(), "parent": parent_id})
+                       "text": "\n".join(t for t in parts if t), "path": self.path_of(),
+                       "parent": parent_id})
             return
         if tag == "checkbox":
             # todo(17)：lark-cli XML = <checkbox done="bool">文本</checkbox>（裸 text 节点）
@@ -483,33 +684,10 @@ class DocParser:
     # ---- lists
     @staticmethod
     def li_inline_text(li):
-        """li 内联文本 = li 直接裸文本 + 非 KEEP 块级子树的内联内容，无缝拼接（与 inline_text
-        处理 p 的方式同构，保留 b→** / del→~~ / cite→@ / br→\\n 规则）——飞书 li 的「前缀：」
-        常是裸文本、说明在 span 里，拼接才不断句；KEEP 块级子元素（含 blockquote/pre/checkbox）
-        由子块承载，此处跳过防双计"""
-        out = [li.text or ""]
-
-        def walk(n):
-            for c in n.children:
-                if c.tag in KEEP_IN_TABLE_CELL:
-                    continue
-                if c.tag == "cite":
-                    out.append(_cite_name(c.attrs))
-                elif c.tag == "b":
-                    inner = _collect(c)
-                    out.append(f"**{inner}**" if inner.strip() else inner)
-                elif c.tag == "del":
-                    inner = _collect(c)
-                    out.append(f"~~{inner}~~" if inner.strip() else inner)
-                elif c.tag == "br":
-                    out.append("\n")
-                else:
-                    if c.text:
-                        out.append(c.text)
-                    walk(c)
-
-        walk(li)
-        return re.sub(r"[ \t]+", " ", "".join(out)).strip()
+        """li 内联文本：裸文本与非 KEEP 块级子树的内联内容，按原文顺序无缝拼接（与 inline_text
+        处理 p 的方式同构，保留 b→** / del→~~ / cite→@用户或[标题](URL) / a→[锚文本](URL) /
+        br→\\n 规则）。KEEP 块级子元素（含 blockquote/pre/checkbox）由子块承载，此处跳过防双计"""
+        return inline_text(li, skip_keep=True)
 
     def walk_list(self, container, parent_id=None, marker_chain=()):
         n = 0
@@ -536,18 +714,12 @@ class DocParser:
     # ---- tables
     @staticmethod
     def cell_direct_text(td):
-        """单元格直接文本 = td 裸文本 + 非 KEEP 子元素文本（\\n 连接，恢复段落边界）。
-        KEEP 白名单子元素（list/img/figure/whiteboard/grid/column/嵌套 table）由子块承载，
-        文本不进 cells——与 parse_table 的子块提取口径互斥，防双计。
+        """单元格直接文本 = 裸文本与内联元素聚成的段 + 非 KEEP 块级子元素，各段按原文顺序
+        （\\n 连接，恢复段落边界）。KEEP 白名单子元素（list/img/figure/whiteboard/grid/column/
+        嵌套 table）由子块承载，文本不进 cells——与 parse_table 的子块提取口径互斥，防双计。
         删旧行为「cell 含图即弃全部直接文本」（图旁零散文本是正文而非夹注）"""
-        parts = [td.text] if td.text and td.text.strip() else []
-        for c in td.children:
-            if c.tag in KEEP_IN_TABLE_CELL:
-                continue
-            t = inline_text(c)
-            if t:
-                parts.append(t)
-        return "\n".join(parts).strip()
+        parts = (inline_text(seg) for seg in _segments(td) if seg.tag not in KEEP_IN_TABLE_CELL)
+        return "\n".join(t for t in parts if t).strip()
 
     @staticmethod
     def _cell_subblocks(td):
@@ -562,11 +734,12 @@ class DocParser:
 
     @staticmethod
     def _cell_children_flat(td):
-        """单元格直接子元素视图：grid/column 递归展平（容器自身透明，不算子元素）"""
+        """单元格直接子元素视图：grid/column 递归展平（容器自身透明，不算子元素）；
+        裸文本片段不成元素——它与其相邻内联元素同属一格文本，计入会让标量格被误判为内容格"""
         for c in td.children:
             if c.tag in ("grid", "column"):
                 yield from DocParser._cell_children_flat(c)
-            else:
+            elif c.tag != TEXT:
                 yield c
 
     @staticmethod
@@ -591,13 +764,14 @@ class DocParser:
 
     @staticmethod
     def _whole_bold(p):
-        """整段粗体：唯一子元素是单个 <b>、b 前后无裸文本（HTMLParser 把裸文本聚合进
-        p.text，存在性可判）、b 文本非空 → 该段是小标题"""
-        if len(p.children) != 1 or p.children[0].tag != "b":
+        """整段粗体：唯一子元素是单个 <b>、b 前后无裸文本（纯空白片段不算，存在性由聚合
+        p.text 判定）、b 文本非空 → 该段是小标题"""
+        kids = [c for c in p.children if not (c.tag == TEXT and not c.text.strip())]
+        if len(kids) != 1 or kids[0].tag != "b":
             return False
         if (p.text or "").strip():
             return False
-        return bool(plain_text(p.children[0]))
+        return bool(plain_text(kids[0]))
 
     @staticmethod
     def _is_scalar_cell(td):
@@ -645,33 +819,36 @@ class DocParser:
         ol/ul 与 KEEP 成员挂行块（li.parent = 行块 id——平台「行内子块紧随其行」约束所限，
         从属还原交前端渲染层）、空段丢弃；grid/column 容器透明展平；其余非 KEEP 子元素
         （b/blockquote/div 等）折为 paragraph。cell 列下标戳由 parse_table 统一补"""
-        if td.text and td.text.strip():
-            txt = td.text.strip()
-            # 裸文本独占段（无格式标记短文本，≤32 字）→ 小标题形态（≥0.6：与整段粗体 subheading
-            # 同标——表格驱动需求文档的模块名/小节名常为裸文本非粗体，前端正文渲染按此挂 ▍ 样式）
-            block = {"id": self.new_id(), "type": "paragraph",
-                     "text": txt, "path": self.path_of(),
-                     "parent": row_id, "comments": None}
-            if len(txt) <= 32:
-                block["subheading"] = True
-            self.emit(block)
-        for c in td.children:
-            if c.tag in ("grid", "column"):
-                self._emit_cell_tree(c, row_id)
-            elif c.tag == "p":
-                self._emit_cell_paragraph(c, row_id)
-            elif c.tag in ("ol", "ul"):
-                self.walk_list(c, parent_id=row_id)
-            elif c.tag in KEEP_IN_TABLE_CELL:
-                self.dispatch(c, parent_id=row_id)
-            elif c.tag == "source":  # td 直接挂附件卡片（无 p 包裹）
-                self.emit_attachment(c, block_id=self.block_id(c) or self.new_id(), parent_id=row_id)
+        for seg in _segments(td):
+            if seg.tag in ("grid", "column"):
+                self._emit_cell_tree(seg, row_id)
+            elif seg.tag == "p":
+                self._emit_cell_paragraph(seg, row_id)
+            elif seg.tag in ("ol", "ul"):
+                self.walk_list(seg, parent_id=row_id)
+            elif seg.tag in KEEP_IN_TABLE_CELL:
+                self.dispatch(seg, parent_id=row_id)
+            elif seg.tag == "source":  # td 直接挂附件卡片（无 p 包裹）
+                self.emit_attachment(seg, block_id=self.block_id(seg) or self.new_id(), parent_id=row_id)
+            elif seg.tag == "#segment":
+                txt = _inline(seg).strip()
+                if not txt:
+                    continue
+                # 裸文本与相邻内联元素聚成的段：无格式标记短文本（≤32 字）→ 小标题形态（≥0.6：
+                # 与整段粗体 subheading 同标——表格驱动需求文档的模块名/小节名常为裸文本非粗体，
+                # 前端正文渲染按此挂 ▍ 样式）
+                block = {"id": self.new_id(), "type": "paragraph",
+                         "text": txt, "path": self.path_of(),
+                         "parent": row_id, "comments": None}
+                if len(txt) <= 32:
+                    block["subheading"] = True
+                self.emit(block)
             else:
-                t = inline_text(c)
+                t = inline_text(seg)
                 if t:
-                    self.emit({"id": self.block_id(c) or self.new_id(),
+                    self.emit({"id": self.block_id(seg) or self.new_id(),
                                "type": "paragraph", "text": t, "path": self.path_of(),
-                               "parent": row_id, "comments": c.attrs.get("comment-refs")})
+                               "parent": row_id, "comments": seg.attrs.get("comment-refs")})
 
     def parse_table(self, table, parent_id=None):
         table_head, header_tr = _table_header(table)
@@ -970,7 +1147,7 @@ FIXED_VECTOR_SHA = "61be48ea05d60cc30664afae48879306f5504495306cadaf48ec0d324c47
 # 脱敏 mini fixture（虚构内容；真实文档不入仓）。覆盖面 = 四项解析修复 + 表格升级 + 守恒对称口径：
 # thead 表格（表头不进指纹、行文本进）/ grid 两 column 各含一图（图成块挂行块 + media + caption）/
 # li 裸文本+span 混排（前缀不丢）/ li 内只有子列表（父 text 空、子项不双计）/ 含图 cell 正文保留 /
-# caption 进块 / cite 展开（含 cite 子树不收）/
+# caption 进块 / cite 展开（含 cite 子树不收）/ citation 容器（子 <a> 保真、空容器不吐 @）/
 # 无 thead 表·表头命中（首行短文本进 head 不成块、占位计数保数据行 ID、原文侧对称排除）/
 # 表头不命中四反例（单行表/首行长文本/首行含 ol/首行纯数字）/ 内容格拆段（cells 空串 + paragraph
 # 子块带 cell 戳与原生 id）/ 整段粗体 subheading / 行内列表挂行块 / 空段丢弃 / 尾随空段标量格
@@ -1013,6 +1190,25 @@ _SELF_TEST_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <tr id="ta1"><td><p><source name="模板.xlsx" mime="application/vnd.ms-excel" size="100" token="tok4"/></p></td><td><p>原型：<source name="原型.html" mime="text/html" size="200" token="tok5"/></p></td></tr>
 <tr id="ta2"><td><source name="附件.pdf" mime="application/pdf" size="300" token="tok6"/></td><td>普通文本</td></tr>
 </tbody></table>
+<p id="in1"><b>参会人员</b>：周菊芳、刘海燕</p>
+<p id="in2">前半<b>粗体</b>后半</p>
+<p id="in3"><b>A</b>与<b>B</b>之间</p>
+<p id="in4">参考<a href="https://example.invalid/wiki/T1">设计文档</a>实现</p>
+<p id="in5">判断逻辑详见：<cite doc-id="WIKI1" file-type="wiki" title="判定文档" type="doc"></cite></p>
+<p id="in6">详见<cite doc-id="WIKI1" file-type="wiki" title="判定文档" type="doc"></cite>第三节</p>
+<p id="in7">未映射：<cite doc-id="X1" file-type="gadget" title="未知类型" type="doc"></cite></p>
+<p id="in8">请<cite type="user" user-id="u9" user-name="李四">忽略</cite>在周五前回复</p>
+<p id="in10">行一<br/>行二</p>
+<p id="in11"><a href="https://example.invalid/doc/blank"></a></p>
+<p id="in12">裸<a href="https://example.invalid/a(b)">含括号</a>尾</p>
+<p id="in21">参考文献：<cite type="citation"><a href="https://example.invalid/doc/A">文档甲</a><a href="https://example.invalid/doc/B" url-type="1"></a></cite>尾</p>
+<p id="in22">空容器<cite type="citation"></cite>不吐</p>
+<ol><li id="in13">说明<b>加粗</b>尾</li></ol>
+<blockquote id="in15">引用<b>加粗</b>尾</blockquote>
+<table><tbody>
+<tr id="inr1"><td><p id="in9"><b>整段粗体</b> </p><p id="in9b">正文</p></td></tr>
+<tr id="inr2"><td>裸文本甲<p id="in16">段落乙</p></td><td>丙</td></tr>
+</tbody></table>
 </body>
 """
 
@@ -1028,15 +1224,62 @@ def self_test():
     media_list = list(p.media.values())
 
     # ---- 修复行为逐项断言
-    # cite 展开进产物；顺序上 cite 后置（HTMLParser 把 cite 前后 data 聚合进 p.text，
-    # 内联顺序不可恢复）——守恒指纹按字符多重集合比对，对顺序免疫
-    assert by_id["p1"]["text"] == "正文段落结尾@张三", by_id["p1"]["text"]
+    # 用户提及按原文位置展开进产物（段中不被甩到句尾）
+    assert by_id["p1"]["text"] == "正文段落@张三结尾", by_id["p1"]["text"]
     assert by_id["li1"]["text"] == "裸文本前缀后续说明", by_id["li1"]["text"]  # li 裸文本前缀不丢
     li2 = by_id["li2"]
     assert li2["text"] == "" and li2["type"] == "list-item"  # 纯子列表：父 li 空块保锚点
     assert by_id["li2a"]["text"] == "子项甲" and by_id["li2a"]["parent"] == "li2"
     assert by_id["li2b"]["text"] == "子项乙" and by_id["li2b"]["parent"] == "li2"  # 不折进父块
     assert by_id["li3"]["text"] == "**加粗项**", by_id["li3"]["text"]  # b→** 规则保留
+
+    # ---- 内联保真：内联元素保持原文顺序；文档引用/网页链接保留标题与 URL
+    assert by_id["in1"]["text"] == "**参会人员**：周菊芳、刘海燕", by_id["in1"]["text"]
+    assert by_id["in2"]["text"] == "前半**粗体**后半", by_id["in2"]["text"]
+    assert by_id["in3"]["text"] == "**A**与**B**之间", by_id["in3"]["text"]
+    assert by_id["in4"]["text"] == "参考[设计文档](https://example.invalid/wiki/T1)实现", by_id["in4"]["text"]
+    assert by_id["in5"]["text"] == "判断逻辑详见：[判定文档](/wiki/WIKI1)", by_id["in5"]["text"]  # 未传 --url：相对路径
+    assert by_id["in6"]["text"] == "详见[判定文档](/wiki/WIKI1)第三节", by_id["in6"]["text"]
+    assert by_id["in7"]["text"] == "未映射：@未知类型", by_id["in7"]["text"]  # 未映射 file-type：保留标题、不臆造 URL
+    assert by_id["in8"]["text"] == "请@李四在周五前回复", by_id["in8"]["text"]  # 用户提及段中保序
+    assert by_id["in10"]["text"] == "行一\n行二", by_id["in10"]["text"]
+    assert by_id["in11"]["text"] == "https://example.invalid/doc/blank", by_id["in11"]["text"]  # 空锚文本 → URL
+    assert by_id["in12"]["text"] == "裸[含括号](<https://example.invalid/a(b)>)尾", by_id["in12"]["text"]
+    # citation 容器（防御性用例）：子 <a> 保真渲染（空锚文本 → 裸 URL），不再折成光杆 @；
+    # 空容器渲染空串、不吐 @
+    assert by_id["in21"]["text"] == ("参考文献：[文档甲](https://example.invalid/doc/A)"
+                                    "https://example.invalid/doc/B尾"), by_id["in21"]["text"]
+    assert by_id["in22"]["text"] == "空容器不吐", by_id["in22"]["text"]
+    assert by_id["in13"]["text"] == "说明**加粗**尾", by_id["in13"]["text"]
+    assert by_id["in15"]["text"] == "引用加粗尾", by_id["in15"]["text"]
+    assert by_id["in9"]["subheading"] is True and by_id["in9"]["text"] == "**整段粗体**"  # 尾随空白不破 subheading
+    assert by_id["inr2"]["cells"] == ["裸文本甲\n段落乙", "丙"], by_id["inr2"]["cells"]  # 裸文本段不误判内容格
+    # 控制台 links= 行的数据源：文档引用展开 / 网页链接（含 citation 容器子 <a>）/ 用户提及 /
+    # 未映射 file-type 降级；citation 容器不计 users、未知空 cite 不计数
+    assert p.link_stats == {"doc": 2, "web": 5, "users": 2, "unmapped": 1}, p.link_stats
+
+    # ---- 引用清单（--refs-out 的数据源）：doc/web 各成条目、用户提及不入清单、宿主回挂正确
+    refs = attach_ref_hosts(collect_refs(root), blocks)
+    assert [(r["kind"], r["url"]) for r in refs] == [
+        ("web", "https://example.invalid/wiki/T1"),
+        ("doc", "/wiki/WIKI1"), ("doc", "/wiki/WIKI1"),
+        ("doc", None),                                    # in7 unmapped：只留 @标题，不臆造 URL
+        ("web", "https://example.invalid/doc/blank"),
+        ("web", "https://example.invalid/a(b)"),
+        ("web", "https://example.invalid/doc/A"),        # in21 容器子 <a> 各一条
+        ("web", "https://example.invalid/doc/B"),
+    ], refs
+    assert not [r for r in refs if r["title"] in ("张三", "李四")]  # 用户提及不入清单
+    assert [r["state"] for r in refs] == ["linked", "linked", "linked", "unmapped",
+                                          "linked", "linked", "linked", "linked"]
+    r5, r6, r7 = refs[1], refs[2], refs[3]
+    assert r5["docId"] == "WIKI1" and r5["fileType"] == "wiki" and r5["blockId"] == "in5"
+    assert r6["blockId"] == "in6"  # 同一 wiki 两处引用各归各宿主块，不都挂到第一个
+    assert r5["context"].startswith("判断逻辑详见") and "判定文档" in r5["context"]
+    assert r7["docId"] == "X1" and r7["url"] is None and r7["blockId"] == "in7"
+    in21_refs = [r for r in refs if r["blockId"] == "in21"]
+    assert {r["url"] for r in in21_refs} == {"https://example.invalid/doc/A",
+                                             "https://example.invalid/doc/B"}
 
     # ---- 表格：thead 表（既有 case 按新语义改写）
     tr1, tr2 = by_id["tr1"], by_id["tr2"]
@@ -1122,6 +1365,12 @@ def self_test():
             b["text"] += "被篡改"
     _, probs = verify_conservation(root, m_edit, media_list)
     assert probs, "改文本变异必须守恒失败"
+    m_link = copy.deepcopy(blocks)
+    for b in m_link:
+        if b["id"] == "in4":
+            b["text"] = "Ref实现"  # 链接连同锚文本一起丢（内联保真变异）
+    _, probs = verify_conservation(root, m_link, media_list)
+    assert probs, "丢链接变异必须守恒失败"
     m_media = [m for m in copy.deepcopy(media_list) if m["token"] != "tok2"]  # 少一个媒体条目
     _, probs = verify_conservation(root, blocks, m_media)
     assert probs, "媒体缺失变异必须守恒失败"
@@ -1136,9 +1385,12 @@ def self_test():
         with open(xml_p, "w", encoding="utf-8") as f:
             f.write(_SELF_TEST_XML)
         out_p = os.path.join(tmp, "doc.json")
+        refs_p = os.path.join(tmp, "refs-links.json")
         argv_backup = sys.argv
         sys.argv = ["parse_doc.py", "--xml", xml_p, "--out", out_p,
-                    "--media-dir", os.path.join(tmp, "media")]
+                    "--refs-out", refs_p,
+                    "--media-dir", os.path.join(tmp, "media"),
+                    "--url", "https://example.invalid/wiki/SRC"]
         try:
             rc = main()
         finally:
@@ -1147,8 +1399,29 @@ def self_test():
         with open(out_p, encoding="utf-8") as f:
             doc = json.load(f)
         assert doc["guard"]["algo"] == CONSERVATION_ALGO
-        assert doc["guard"]["textSha"] == guard["textSha"]
-        assert doc["generator"].startswith("sdlc-intent/parse_doc.py 0.6")
+        # 文档引用的 URL 随 --url 的域名变化，指纹随之不同；原文侧按同一域名展开后必须与落盘指纹相等
+        assert doc["guard"]["textSha"] != guard["textSha"]
+        set_cite_base("https://example.invalid/wiki/SRC")
+        try:
+            assert conservation_sha(source_text_stream(root)) == doc["guard"]["textSha"]
+        finally:
+            set_cite_base("")
+        assert doc["generator"].startswith("sdlc-intent/parse_doc.py 0.8")
+        # 传 --url：文档引用的 URL 带来源 host（守恒原文侧同款展开，指纹仍对称）
+        doc_by_id = {b["id"]: b for b in doc["blocks"]}
+        assert doc_by_id["in5"]["text"] == "判断逻辑详见：[判定文档](https://example.invalid/wiki/WIKI1)"
+        assert doc_by_id["p1"]["text"] == "正文段落@张三结尾"
+        # --refs-out：sidecar 落盘，state/domain 与 doc.json 同源；unmapped 条目不带 URL
+        with open(refs_p, encoding="utf-8") as f:
+            refs_doc = json.load(f)
+        assert refs_doc["generator"].startswith("sdlc-intent/parse_doc.py 0.8")
+        rs = refs_doc["refs"]
+        assert ("doc", "https://example.invalid/wiki/WIKI1") in [(r["kind"], r["url"]) for r in rs]
+        r7 = next(r for r in rs if r["docId"] == "X1")
+        assert r7["state"] == "unmapped" and r7["url"] is None
+        r21 = {r["url"] for r in rs if r["blockId"] == "in21"}
+        assert r21 == {"https://example.invalid/doc/A", "https://example.invalid/doc/B"}
+        assert not [r for r in rs if r["title"] in ("张三", "李四")]  # 用户提及不入清单
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"self-test 全部通过（blocks={len(blocks)} media={len(media_list)} "
@@ -1174,6 +1447,9 @@ def main():
     ap.add_argument("--refmap", help="reference_map.comments JSON 文件")
     ap.add_argument("--md", help="纯 markdown 回退模式")
     ap.add_argument("--out", default="doc.json")
+    ap.add_argument("--refs-out", default=None,
+                    help="引用清单 sidecar JSON 落径（文档引用/网页链接结构化清单，含宿主块定位"
+                         "与读取状态；体检阶段按需下钻用，见 references/external-refs.md。不传不产出）")
     ap.add_argument("--media-dir", default="media")
     ap.add_argument("--download", action="store_true", help="调用 lark-cli 下载媒体")
     ap.add_argument("--media-manifest", default=None,
@@ -1244,6 +1520,15 @@ def main():
         "guard": guard,
     }
     json.dump(doc, open(args.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    # 引用清单 sidecar：守恒门通过后才落盘（门失败时与 doc 同口径不产出）；md 回退模式无树，
+    # 只落空清单保形状。state 解析期为 linked/unmapped，体检下钻后由 agent 回写 verified/unread
+    if args.refs_out:
+        refs = attach_ref_hosts(collect_refs(root), p.blocks) if not md_mode else []
+        refs_doc = {"generator": (GENERATOR + " markdown-fallback") if md_mode else GENERATOR,
+                    "refs": refs}
+        json.dump(refs_doc, open(args.refs_out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        unmapped = sum(1 for r in refs if r["state"] == "unmapped")
+        print(f"refs={len(refs)} linked={len(refs) - unmapped} unmapped={unmapped}")
     kinds = {}
     for b in p.blocks:
         kinds[b["type"]] = kinds.get(b["type"], 0) + 1
@@ -1257,6 +1542,13 @@ def main():
               f"mediaTokens={len(guard['mediaTokens'])}")
     anchored = sum(1 for b in p.blocks if not str(b["id"]).startswith("x-"))
     print(f"native-anchors={anchored}/{len(p.blocks)}")
+    if not md_mode and p.link_stats:
+        ls = p.link_stats
+        print(f"links={sum(ls.values())} doc={ls['doc']} web={ls['web']} users={ls['users']} "
+              f"unmapped={ls['unmapped']}")
+        if ls["unmapped"]:
+            print(f"注意：{ls['unmapped']} 个文档引用的类型未登记访问路径，只保留了标题（见 links= 行 unmapped=）",
+                  file=sys.stderr)
     failed = sum(1 for m in media_list if str(m["status"]).startswith("failed"))
     if failed:  # 媒体下载失败不以 exit 0 收场(产物照常落盘,统计照常输出,调用方可感知)
         print(f"注意：{failed} 个媒体下载失败（见 media 状态），exit 1")

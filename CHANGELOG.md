@@ -2,6 +2,22 @@
 
 ## 未发布
 
+sdlc-intent 引用文档进入需求质检批（引用保真补齐 + 引用清单 sidecar + 按需下钻；方案经全新上下文代理对抗式评审，3 blocker + 8 should-fix 全部吸收后落地）：
+
+- **scripts/parse_doc.py**（0.7.0 → 0.8.0）：① citation 参考文献容器（`<cite type="citation">`，内装 `<a>` 链接）不再折成光杆 `@`——按子节点内联递归渲染（lark 写入规范形态，真实 fetch 输出未观测，属防御性支持；真实语料零文档受影响）；块级 citation 容器折成 paragraph 成块——防原文侧已渲染而产物侧无块、守恒必炸的不对称；`count_links` 分类修正：容器不计 `users`、子 `<a>` 计 `web`、未知空 cite 不计数。② 新增 `--refs-out`：解析同会话产出引用清单 sidecar（文档引用/网页链接结构化条目，含宿主块 blockId/±40 字上下文；state 解析期 linked/unmapped，体检下钻后回写 verified/unread；守恒门通过后才落盘）；self-test 补 citation 容器/空容器/丢链接变异必败/清单断言，`generator` 版本断言随升 0.8。③ docx 路径映射**未登记**（取证中）：`file-type="docx"` 取值在 golden 样本、lark-cli 文档、server 仓均零出现，
+  `--doc` 支持 /docx/ 只证明前缀不证明取值，取到真实样本实证后再按 /docx/<token> 登记（parse_doc `_DOC_PATH` 注释留取证待办）。评审砍除项：reference_map 非 comments 组回填分支——该结构零实证（golden refmap 全为评论键），不做；留取证待办：抓真实 fetch.json 观察非 comments 组是否出现
+- **references/external-refs.md**（新增）：引用下钻消费规范——只下钻承载规则的引用（详见/依据/按 X 执行且本文档无法自洽）；预算上界 5 篇（超限不静默截断，超出部分 unread 且「依赖外部文档过多」本身报命中）；大文档 --scope 只取规则段；失败记 unread 不重试不阻塞；空清单零下钻零命中、不向用户补过程性说明；下钻内容只作证据源不并入 digest 功能地图
+- **references/dimensions.md**：第 6 层「外部依赖未附」扩到文档引用并加边界分工（可达性：无权限/下载失败/无 URL）；第 7 层新增「外部依据未核实」（核实性：内容可得但规则判定权外包未核实/核实后口径缺位，严重），证据要求含 refs state；两条补分工条款——同根因不双报、合并主责第 7 层、级别从高
+- **references/ref-tables.md**：§4 引用图扩外部文档行（指向列=外部文档标题（URL）、状态列=已核实/未核实/未读取），从 refs sidecar 抄录
+- **references/report-template.md / digest-template.md**：外部引用类命中的写法（附目标文档标题/URL/读取状态，不虚构目标内容）；digest 头新增「引用文档」字段（只记梳理期事实，核实状态由体检回写 sidecar 不回写本头）
+- **references/doc-pipeline.md**：命令与参数表补 `--refs-out`；控制台行读法补 refs= 行与 citation 容器计数口径；§4 行内标记与守恒原文侧口径同步（行内标记含空锚链接→裸 URL 形态）；§4 末登记 sidecar 条目结构
+- **SKILL.md**：输入读取的原文预处理条补 `--refs-out` sidecar 产出；体检 Step 1 补引用下钻（指针 external-refs.md）；version 1.0.2 → 1.1.0
+- **evals**：eval-5 补引用清单断言；eval-6 补「外部依据未核实」与第 6/7 层分工不双报断言；新增 eval-19（引用保真与 sidecar，官方 JSON + 判负红线）、eval-20（按需下钻正例 + 无引用干净 PRD 独立反例，官方 JSON + 判负红线）；README 索引同步
+- **sdlc-sync**：payload-schema.md 守恒伪码 cite 展开补齐三态（文档引用链接形态、citation 容器递归、`a` 链接行——伪码与实现自 0.7.0 起的漂移一并收口）；SKILL.md metadata.version 1.1.1 → 1.1.2
+- **sdlc-platform**：SKILL.md 导入成功回复的「平台原文链接」行改为代码块形态并声明 `<平台地址>`/`{requirementId}` 为占位符——防尖括号被误当 XML 标签或真实链接（动机同 316a991 的 description 尖括号修正；行为性小修不升版本，同先例）
+- **三仓**：平台 server 仓 vendor 副本未同步不影响外部导入链路（落库终检只复算产物侧、oracle 链接面单向包含，代码级结论见方案）；同步 vendor 后平台链路才获得本批解析修复，server 侧 test_v4_import.py 双仓固定向量需随 vendor PR 联动；web 仓无新字段渲染，不改
+- **版本号**：sdlc-intent 1.0.2 → 1.1.0；sdlc-sync 1.1.1 → 1.1.2
+
 sdlc-design 冒烟剩余缺口批（A 组十条 + 无 ER 基线 + B 组五条；方案经全新上下文代理对抗式评审，评审意见逐条到仓库重验后落地）：
 
 - **立 Q 前先推导**（design-template 去向表之前新增一段 + 判例；硬阻塞定义不动）：设计期新发现的问题先查四处——standard 定稿 / parent prd / digest 其他章节的别处表述、ER 基线与存量表结构、既有规则的直接推论、同类存量接口 / 实体现状惯例。恰好推出唯一解的按「已有定论」落笔、不立 Q，契约行口径来源列写推导链，并进落盘回报的推导清单请用户顺手确认；推不出或推出多个才走去向表。只用于设计期新发现的问题，已入表的照常按硬阻塞定义判锁定。输入之间说法冲突单列一类：入 Q 表、不走 H 假设承接、提请需求侧裁决，不自行择一。不把需求原文引作设计的查证来源
@@ -262,6 +278,13 @@ sdlc-handoff 交接链路信息保真增强：站在「旧会话→卡→新会�
 插件渠道危险模式审核修复。
 
 - **sdlc-release-check**：frontmatter 加 `disable-model-invocation: true`（该 skill 命中插件审核危险模式——扫描分支 diff 并提取配置中心 Key/平台任务/DDL 等发版敏感事项，须防模型意外触发）；触发方式收窄为用户显式 `/sdlc-release-check`，description 补「用法」行（947→975 字节，仍在 1000 上限内）；CONTRIBUTING frontmatter 规范同步登记该字段。
+
+sdlc-intent 原文预处理内联元素失真修复（文档引用丢链接 + 内联错序；平台需求卡质检暴露，守恒/字符面/黄金三道门禁全绿的盲区）：
+
+- **scripts/parse_doc.py**（0.6.1 → 0.7.0）：解析树为每段裸文本保留有序片段，内联元素（加粗/删除线/用户提及/文档引用/网页链接）按原文位置渲染——此前文本聚合到父节点、内联元素统一后置，`<b>参会人员</b>：周菊芳` 被解析成 `：周菊芳**参会人员**`；文档引用（`<cite type="doc">`）由光杆 `@` 改为 `[标题](URL)`（域名取 `--url`，未传为相对路径；file-type 未登记访问路径时只留 `@标题`，不凭猜测拼 URL，已登记项与依据见 `_DOC_PATH` 注释）；网页链接（`<a href>`）由只剩锚文本改为 `[锚文本](URL)`；守恒原文侧与产物侧同款展开保持对称；控制台新增 `links=… doc= web= users= unmapped=` 行，unmapped 非 0 时 stderr 提示；self-test 新增内联保真断言（顺序、链接、未登记类型降级、尾随空白 subheading、标量格不误判）
+- **references/doc-pipeline.md**：守恒「原文侧」口径（用户提及/文档引用/网页链接三种展开）、归一化说明（删去「内联顺序不可恢复」的失效表述）、控制台五行读法、块模型新增「行内标记」说明
+- **evals**：eval-5 输入特征补文档引用、网页链接、段中加粗，expected_behavior 补「内联保真」一条；README 登记行同步
+- **版本号**：sdlc-intent 1.0.1 → 1.0.2
 
 ## v0.21.0 (2026-10-15)
 

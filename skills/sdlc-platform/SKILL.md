@@ -152,7 +152,13 @@ metadata:
 依次给：
 
 1. 「导入成功」那一句，四项填进去（查状态落到 `quality_ready` 时用「quality_ready」那一句）。
-2. 平台原文链接，单独一行：`[在产物平台查看原始需求](<平台地址>/reqs/{requirementId}?tab=origin)`。平台地址取环境变量 `SDLC_PLATFORM_URL`，去掉末尾的 `/`；`requirementId` 用 `sdlc-in:import_requirement` 或 `sdlc-in:get_iteration_status` 返回的。取不到平台地址就不给这一行，不要编地址。
+2. 平台原文链接，单独一行（形态如下，`<平台地址>` 与 `{requirementId}` 是占位符，不是真实链接）：
+
+   ```
+   [在产物平台查看原始需求](<平台地址>/reqs/{requirementId}?tab=origin)
+   ```
+
+   平台地址取环境变量 `SDLC_PLATFORM_URL`，去掉末尾的 `/`；`requirementId` 用 `sdlc-in:import_requirement` 或 `sdlc-in:get_iteration_status` 返回的。取不到平台地址就不给这一行，不要编地址。
 
 这一轮不要自己调 `sdlc-in:get_source`。用户回「要」「存到本地」「给我 md」之类，直接按「看原文」做。
 

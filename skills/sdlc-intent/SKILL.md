@@ -3,7 +3,7 @@ name: sdlc-intent
 description: "拿到产品需求文档（PRD）时用：先把需求讲清楚——有哪些角色、概念、功能、流程和状态变化；再逐项挑毛病，找出前后矛盾、说法不一致和漏写的内容，按严重程度列成问题清单，并整理一份要找产品确认的问题。Digests and health-checks product requirement documents (PRD). Stage 1 produces a structured digest (roles, concepts, feature map, flow diagrams, state machines) to build shared understanding; stage 2 audits the requirement against a seven-layer defect taxonomy (six in-document layers plus an external-reference layer for missing-content defects) and produces a graded issue report plus a PM clarification checklist. Use when the user shares a requirement/PRD document and wants to understand it, prepare for design, or find problems before development. 触发词：需求文档、需求梳理、需求体检、需求评审、产品需求、帮我理解这个需求、PRD digest、requirement audit."
 metadata:
   display-name: "SDLC·需求梳理与体检"
-  version: "1.0.1"
+  version: "1.1.0"
 ---
 
 # 需求接收助手（sdlc-intent）
@@ -27,7 +27,7 @@ metadata:
 ## 输入读取
 
 - 飞书链接（feishu.cn / doubao.com 的 /docx/、/wiki/）：`lark-cli docs +fetch --doc "<URL>" --doc-format markdown`（权限不足时向用户说明，不要反复重试）
-- **原文预处理（仅飞书输入；正文与评论读取后执行一次）**：拉取块级 XML（`lark-cli docs +fetch --doc "<URL>" --doc-format xml --detail with-ids`），运行 `scripts/parse_doc.py` 产出 `sdlc/<需求名>/intake/doc-<YYYYMMDD>.json` 与 media/ 目录（输入提取、命令行、块模型、条款级出处、锚点附加与失败回退详见 [references/doc-pipeline.md](references/doc-pipeline.md)）；parse_doc 内置**内容守恒门**（conservation-v1，exit 2 = 产物与原文不一致、未落盘、不得回传），doc.json 顶层带 `guard` 供平台落库终检；doc.json 存在时，梳理/体检出处**尽量写到条款级**（「详述N·<小节名>」/「详述N·<序数>」）；解析失败不阻塞梳理（平台回退文本定位）
+- **原文预处理（仅飞书输入；正文与评论读取后执行一次）**：拉取块级 XML（`lark-cli docs +fetch --doc "<URL>" --doc-format xml --detail with-ids`），运行 `scripts/parse_doc.py` 产出 `sdlc/<需求名>/intake/doc-<YYYYMMDD>.json` 与 media/ 目录，并传 `--refs-out sdlc/<需求名>/intake/refs-links-<YYYYMMDD>.json` 落引用清单 sidecar（文档引用/网页链接结构化清单，供体检阶段按需下钻，消费规范见 [references/external-refs.md](references/external-refs.md)）；输入提取、命令行、块模型、条款级出处、锚点附加与失败回退详见 [references/doc-pipeline.md](references/doc-pipeline.md)；parse_doc 内置**内容守恒门**（conservation-v1，exit 2 = 产物与原文不一致、未落盘、不得回传），doc.json 顶层带 `guard` 供平台落库终检；doc.json 存在时，梳理/体检出处**尽量写到条款级**（「详述N·<小节名>」/「详述N·<序数>」）；解析失败不阻塞梳理（平台回退文本定位）
 - 飞书链接在读取正文后**必须**同步读取评论区：`lark-cli drive +list-comments --url "<URL>" --solved-status all --comment-scope all --need-relation --format json`（权限不足时同样只向用户说明一次、不重试，正文流程照常继续）
 - 评论区是正文的补充信息源，正文外的关键决策/变更说明/答疑常在评论区；评论结论与正文不一致时以最新评论为准。本地文件输入或评论数为 0 时记「无评论」，权限不足记「未读取（原因）」，均如实写入梳理文档头「评论区」字段
 - 本地 markdown/text 文件：直接 Read
@@ -66,11 +66,13 @@ metadata:
 
 **分级路由（Step 1 时判读）**：读 digest 头「风险分级」字段——**A 级**全阶段跑（阶段0+阶段1+七层）；**B/C 级**跳过阶段1（视角推导），主会话顺序跑。无该字段（存量文档）= 未分级 = 按 A 级处理并提示补标。判定结果写入体检报告执行摘要首句。分级判定与回写规则见 [references/risk-tiering.md](references/risk-tiering.md)。
 
+**Step 1（引用下钻）** 存在引用清单（`refs-links-*.json`）时，按 [references/external-refs.md](references/external-refs.md) 判定「承载规则」的引用并按需下钻（≤5 篇、只取规则段、失败记 unread 不阻塞、不递归），回写 state——供 Step 2 引用图与第 6/7 层核对消费；下钻读到的内容只作证据源，不并入梳理功能地图。
+
 复制此 checklist 跟踪进度：
 
 ```
 体检进度：
-- [ ] Step 1: 准备输入（原文 + 梳理文档，含用户补充）+ 分级路由（读 digest 头风险分级，缺失按 A 级）
+- [ ] Step 1: 准备输入（原文 + 梳理文档，含用户补充）+ 分级路由（读 digest 头风险分级，缺失按 A 级）；存在引用清单（refs-links-*.json）时按 external-refs.md 按需下钻并回写 state
 - [ ] Step 2: 阶段0 参照系构造——按 references/ref-tables.md 产 refs-<日期>.md（可先跑 scripts/scan_refs.py --mode seeds 供料，构表后 --mode verify 校验）
 - [ ] Step 3: 阶段1 视角推导（仅 A 级）——按 references/perspectives.md 扇出实现者/测试者推导，产出 D2 候选
 - [ ] Step 4: 按 references/dimensions.md 七层维度逐层检查（第 7 层汇流 D1/D2/D3 候选做语义判定）

@@ -129,8 +129,10 @@
 归一化规则（原文侧与产物侧同款，伪码；parse_doc ≥0.5 起原文侧另排除无 thead 表中判定为表头的首行 tr 子树——判定函数与解析器共用，双侧确定性）：
 
 ```
-原文侧流 = 树上全部 text 节点 + cite 展开（"@" + (user-name 或 user-id))
-         + img@caption（strip 空白）
+原文侧流 = 树上全部 text 节点 + cite 展开（用户提及 "@" + (user-name 或 user-id)；
+           文档引用 [标题](URL)——file-type 未登记访问路径时 @标题；
+           citation 参考文献容器按子 <a> 链接同款递归；三态均与产物侧渲染同款）
+         + a 的 [锚文本](href) + img@caption（strip 空白）
          # thead 子树整体排除；无 thead 表推断表头行（_table_header）子树同款排除（≥0.5）
 产物侧流 = 全部块 text + table-row.cells 全列 + image 块 caption
          # comment 块与 head 不收（head 每行重复挂载）
