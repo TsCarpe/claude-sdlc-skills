@@ -50,7 +50,9 @@ python3 scripts/parse_doc.py --xml /tmp/content.xml --refmap /tmp/refmap.json \
 
 平台链路（feishu_fetch）即此形态——纯结构化单跑，媒体由平台下载直传（不经本脚本）；
 `--download`/`--media-manifest` 仅保留给手动离线诊断场景（依赖 lark-cli）。`--refs-out`
-是 agent 侧参数：平台链路不传（下钻消费发生在体检会话，见 references/external-refs.md）。
+是 agent 侧参数：平台导入链路不传（下钻消费发生在质检会话，见 references/external-refs.md）。
+平台质检会话、或本地有 doc.json 而未传 `--refs-out` 时，用 `python3 scripts/extract_refs.py
+--doc <doc.json> --out refs.json` 从块文本现算清单（与 sidecar 的差异见 external-refs.md「清单来源」）。
 
 | 参数 | 说明 |
 |---|---|
@@ -92,8 +94,8 @@ python3 scripts/parse_doc.py --xml /tmp/content.xml --refmap /tmp/refmap.json \
 | image / attachment / whiteboard | media, name | 媒体块，media 指向 media[] 条目 id |
 | comment | ref, anchorBlockId, quote, thread | 评论块；id = 飞书 comment-id |
 
-- **行内标记（块 `text` / `cells` 内，按原文位置）**：`b`→`**粗体**`、`del`→`~~删除线~~`、用户提及→`@用户名`、文档引用→markdown 链接（标题 + URL）、网页链接→markdown 链接（锚文本 + URL；空锚文本渲染为裸 URL）、软换行→`\n`、citation 参考文献容器→子 `<a>` 链接按序内联（不折成 `@`；空容器渲染空串）。文档引用的 URL 域名取 `--url`（未传则为相对路径 `/wiki/<token>`）；类型未登记访问路径的文档引用只留 `@标题`（见 §3 控制台 `links=` 行）。
-- **行内子块（0.5，挂 table-row 下、parent=行块 id、紧随行块）**：内容格逐段发 `paragraph`（可选 `subheading: true` = 小标题形态，可选 `cell: <列下标 int>` = 所属列）；list-item/image 等保持原类型，同样带 `cell` 戳。列表一律挂行块（不挂段落——平台编辑面「行内子块紧随其行」拓扑约束），「PC端/H5端 段落后跟列表」的从属由前端按块序相邻做视觉挂靠。subheading 判定：0.5 = 原文整段粗体（`<p><b>…</b></p>` 独占）；**0.6 扩展** = 裸文本独占段（td 直发文本，无格式标记、≤32 字）同样标记——表格驱动需求文档的模块名/小节名常为裸文本非粗体。
+- **行内标记（块 `text` / `cells` 内，按原文位置）**：`b`→`**粗体**`、`del`→`~~删除线~~`、用户提及→`@用户名`、文档引用→markdown 链接（标题 + URL）、网页链接→markdown 链接（锚文本 + URL；空锚文本渲染为裸 URL）、软换行→`\n`、citation 参考文献容器→子 `<a>` 链接按序内联（不折成 `@`；空容器渲染空串）。文档引用的 URL 域名取 `--url`（未传则为相对路径 `/wiki/<token>`）；类型未登记访问路径的文档引用只留 `@标题`（见 §3 控制台 `links=` 行）。标题、title、引用块、代码块、待办块的 `text` 同样保留链接形态（与守恒原文侧同款渲染）；只做判定用的文本（表头推断、行标签）不含链接。
+- **行内子块（0.5，挂 table-row 下、parent=行块 id、紧随行块）**：内容格逐段发 `paragraph`（可选 `subheading: true` = 小标题形态，可选 `cell: <列下标 int>` = 所属列）；list-item/image 等保持原类型，同样带 `cell` 戳。列表一律挂行块（不挂段落——平台编辑面「行内子块紧随其行」拓扑约束），「PC端/H5端 段落后跟列表」的从属由前端按块序相邻做视觉挂靠。subheading 判定：0.5 = 原文整段粗体（`<p><b>…</b></p>` 独占）；**0.6 扩展** = 裸文本独占段（td 直发文本，无任何格式标记、≤32 字——含链接 / 粗体 / 删除线 / 文档引用的段不算）同样标记——表格驱动需求文档的模块名/小节名常为裸文本非粗体。
 - **锚点语义**：块 `id` = 飞书原生块 ID（唯一例外：无 ID 时合成 `x-NNNN`，平台不可直达）。payload 条目的 `anchor` 填此 ID，前端按 id 直达原文条款。行内段落子块用 p 元素原生 ID（直达）。
 - media 条目：`{id: "m-<sha256[:12]>", token, kind, name, mime, file, bytes, sha256, status}`，status ∈ pending / ok / failed / skipped 豁免态（`skipped:size-exceeded` 大附件超限、`skipped:source-missing` 源已失效——两者登记元数据不下载不阻断，落库与 missingMedia 面同步豁免）。
 - **引用清单 sidecar（`--refs-out` 产出，`refs-links-<日期>.json`）**：`{generator, refs:[…]}`，每条 = `{kind: "doc"|"web", title, url, docId, fileType, state, blockId, blockType, path, context}`——kind=doc 为文档引用（cite@doc-id）、web 为网页链接（含 citation 容器子 `<a>`）；`state` 解析期为 `linked`（有 URL）/ `unmapped`（file-type 未登记路径，url=null），**体检下钻后由 agent 回写** `verified` / `unread`（unread 附 `note` 原因）；`blockId` 为宿主块 ID（引用落在不成块的推断表头行等位置时为 null），`context` 为宿主块文本 ±40 字。用户提及不入清单；doc.json schema 不变、payload 不携带本文件（下钻消费规范见 [external-refs.md](external-refs.md)）。

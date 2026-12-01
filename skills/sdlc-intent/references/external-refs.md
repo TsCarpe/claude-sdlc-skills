@@ -6,6 +6,19 @@
 > 纪律总纲：被引用文档与原型附件同地位——**只作体检证据源，不并入梳理功能地图**；
 > 下钻读到的内容不写成 FR / 状态机流转 / 规则口径的出处（出处仍是正文引用处）。
 
+## 清单来源（两条路径）
+
+- **本地梳理会话**：`parse_doc --refs-out` 产 `refs-links-<日期>.json` sidecar，条目结构见
+  [doc-pipeline.md](doc-pipeline.md) §4 末。
+- **平台质检会话 / 有 doc.json 而无 sidecar**：运行
+  `python3 scripts/extract_refs.py --doc intake/doc-<日期>.json --out refs.json`，从已落盘的
+  doc.json 块文本现算清单（只认 markdown 链接形态：方括号标题加圆括号 URL），再按本文件判定下钻。平台会话读
+  飞书 docx/wiki 用只读工具 `feishu_read_doc`。
+- **现算清单与 sidecar 的差异**（脚本接口约定，勿擅自改）：按 URL 去重、保留首个宿主
+  （sidecar 逐处一条）；条目为 `title / url / blockId / context / kind / state`，文档引用另带
+  `docId / fileType`；没有 `unmapped` 条目，无 URL 的 `@标题` 与裸 URL 形态的链接都取不到——
+  这两类在现算路径不产生「引用类型未登记访问路径」命中，属已知盲区。
+
 ## 何时下钻（触发判定）
 
 对 refs 清单逐条判定，**只下钻「承载规则」的引用**：
@@ -33,6 +46,12 @@
 lark-cli docs +fetch --doc "<url>" --doc-format markdown
 ```
 
+- **平台质检会话**：改用只读工具 `feishu_read_doc(url, keyword="<规则关键词>")`——不落盘、
+  不写库，失败返回 `state=unread`，不得以任务失败收尾；`keyword` 只取命中行 ±1 行，避免整篇
+  进上下文。web / sheet / bitable / 无权限在平台会话一律记 `unread`；其中承载规则而读不到的，
+  按第 6/7 层如实记录，其余只在引用图登记。
+  下钻结论写 audit 既有字段与澄清项 `ctx`/`options`，**不改 question 文本**（平台重推保护
+  按 seq+question 逐字一致携带）。本地会话仍用上方 lark-cli。
 - 大文档先 `--scope outline --max-depth 3` 看目录，再 `--scope section --start-block-id <id>`
   或 `--scope keyword --keyword "<规则关键词>"` 只取规则相关段；只提取结构（阈值 / 枚举 /
   判定条件 / 状态口径），**不全文入上下文**。
@@ -56,7 +75,8 @@ lark-cli docs +fetch --doc "<url>" --doc-format markdown
   不阻塞**正文流程（同评论区 / 原型附件口径）；体检第 6 层「外部依赖未附」命中（可达性问题）。
 - `unmapped` 条目（无 URL）：无法定位目标，`state` 保持 `unmapped`、不臆造地址；正文若依赖
   其承载规则，按第 6 层「外部依赖未附」命中并在描述注明「引用类型未登记访问路径」。
-- 体检会话找不到 sidecar（本地输入 / 梳理在别处做 / 未传 `--refs-out`）：不阻断，引用图按
-  正文文本里的链接手工登记，状态列如实写「未核实（无清单）」。
+- 本地体检会话既无 sidecar 也无 doc.json（本地文件输入 / 梳理在别处做）：不阻断，引用图按
+  正文文本里的链接手工登记，状态列如实写「未核实（无清单）」；有 doc.json 而未传
+  `--refs-out` 的，先按「清单来源」现算。
 - **空清单**（`refs: []`）：零下钻、引用相关的第 6/7 层零命中（不硬造外部依赖），不为
   「没下钻」向用户补过程性说明，直接进 Step 2。

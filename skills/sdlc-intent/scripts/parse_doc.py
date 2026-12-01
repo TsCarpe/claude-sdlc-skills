@@ -10,7 +10,8 @@
   - 内联保真：加粗/删除线/用户提及/文档引用/网页链接保持在原文位置；文档引用与网页链接
     落为 [标题或锚文本](URL)（文档引用的域名取 --url；file-type 未登记路径前缀时只留 @标题，
     links= 行报 unmapped= 计数）；citation 容器（<cite type="citation">，内装 <a> 链接）按
-    子节点递归渲染，不再折成光杆 @
+    子节点递归渲染，不再折成光杆 @。标题 / title / 引用块 / 代码块 / 待办块的 text 同样保留
+    链接形态（与守恒原文侧同款渲染——只做判定的表头推断等不含链接）
   - 引用清单（--refs-out）：树上全部文档引用/网页链接 → 结构化 sidecar（refs-links JSON，
     含宿主块定位与 ±40 字上下文），供体检阶段按需下钻（见 references/external-refs.md）
   - 媒体（图片/附件/画板缩略图）经 lark-cli docs +media-download 落盘，mediaId=内容哈希
@@ -40,7 +41,7 @@ from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
-GENERATOR = "sdlc-intent/parse_doc.py 0.8.0"
+GENERATOR = "sdlc-intent/parse_doc.py 0.8.1"
 VOID_TAGS = {"img", "source", "col", "br", "hr", "colgroup"}
 # 单元格内由子块承载的结构（文本不进 cells，防双计）：list/图/附件/画板 + 分栏容器 + 嵌套表
 # 块级子元素白名单（由子块承载，宿主 text 不收——防双计；表格单元格/列表项/标题共用）：
@@ -156,7 +157,7 @@ def _md_link(text, url):
     return f"[{text}](<{url}>)" if re.search(r"[\s()]", url) else f"[{text}]({url})"
 
 
-def _cite_render(node, plain=False):
+def _cite_render(node, plain=False, links=False):
     """cite 展开文本（内联渲染/标题/表头判定/守恒原文侧四处同款）：
     用户提及 → @user-name（无则 @user-id）；文档引用 → [标题](URL)，file-type 未登记
     路径前缀时只留 @标题；citation 容器（无用户/文档 id、子节点为 <a> 链接的参考文献
@@ -171,7 +172,7 @@ def _cite_render(node, plain=False):
         title = re.sub(r"\s+", " ", str(attrs.get("title") or "")).strip()
         url = str(attrs.get("url") or "").strip() or _cite_url(attrs)
         return _md_link(title, url) if url else f"@{title or doc_id}"
-    return _inline(node, plain)
+    return _inline(node, plain, links)
 
 
 def count_links(root):
@@ -303,29 +304,33 @@ def _segments(node):
         yield run
 
 
-def _inline(node, plain=False):
+def _inline(node, plain=False, links=False):
     """段（或内联元素）内按原文顺序渲染：文本→原文、cite→_cite_render、a→[锚文本](href)、
     b→**…**、del→~~…~~、其余标签透明递归；plain=True 不输出 markdown 标记。
+    links=True：plain 模式下 a 仍输出链接形态——供「产物侧持久化文本」的容器使用
+    （标题 / title / 引用块 / 代码 / 待办），与原文侧 source_text_stream 同款渲染；
+    仅做判定的调用（表头推断、整段粗体、行标签）保持 links=False，文本里不带链接。
     br 节点自身不输出——换行由紧随其后的文本片段承载（TreeBuilder._newline）。"""
     out = []
 
-    def emit(n):
+    def emit(n, plain, links):
         for c in n.children:
             if c.tag == TEXT:
                 out.append(c.text)
             elif c.tag == "cite":
-                out.append(_cite_render(c, plain))
+                out.append(_cite_render(c, plain, links))
             elif c.tag == "a":
                 inner = _inline(c, plain)
-                out.append(inner if plain else _md_link(inner, str(c.attrs.get("href") or "")))
+                out.append(inner if (plain and not links)
+                           else _md_link(inner, str(c.attrs.get("href") or "")))
             elif c.tag in ("b", "del") and not plain:
                 inner = _inline(c)
                 mark = "**" if c.tag == "b" else "~~"
                 out.append(f"{mark}{inner}{mark}" if inner.strip() else inner)
             elif c.tag != "br":
-                emit(c)
+                emit(c, plain, links)
 
-    emit(node)
+    emit(node, plain, links)
     return "".join(out)
 
 
@@ -339,9 +344,16 @@ def inline_text(node, skip_keep=False):
     return re.sub(r"[ \t]+", " ", "".join(parts)).strip()
 
 
-def plain_text(node):
-    """无 markdown 标记的纯文本（标题/表头/行标签与各类存在性、字数判定用）"""
-    return re.sub(r"\s+", " ", _inline(node, plain=True)).strip()
+def plain_text(node, links=False):
+    """无 markdown 标记的纯文本（标题/表头/行标签与各类存在性、字数判定用）。
+    links=True：a 保留链接形态（产物侧持久化文本的标题/引用块用，与原文侧同款）"""
+    return re.sub(r"\s+", " ", _inline(node, plain=True, links=links)).strip()
+
+
+def raw_inline_text(node):
+    """代码 / 待办等「取全文」块的内联渲染：不压缩空白、不出 **/~~ 标记，cite 与 a
+    保持链接形态——与原文侧 source_text_stream 同款，内联子节点（链接/引用）不丢。"""
+    return _inline(node, plain=True, links=True) if node is not None else ""
 
 
 # ---------------------------------------------------------------- conservation (v1)
@@ -557,7 +569,8 @@ class DocParser:
     def heading_text(self, node):
         """标题直接内联文本：块级子元素（KEEP 白名单）子树跳过，文本不折进标题——
         b/del 内联标记走 plain_text 同口径（标题不收 **/~~，与旧行为一致）"""
-        parts = (plain_text(seg) for seg in _segments(node) if seg.tag not in KEEP_IN_TABLE_CELL)
+        parts = (plain_text(seg, links=True) for seg in _segments(node)
+                 if seg.tag not in KEEP_IN_TABLE_CELL)
         return re.sub(r"\s+", " ", "".join(parts)).strip()
 
     def dispatch(self, node, parent_id=None, marker_chain=()):
@@ -566,7 +579,7 @@ class DocParser:
             return  # 裸文本片段只经所在段渲染，不独立成块
         if tag in ("title",):
             self.emit({"id": self.block_id(node) or self.new_id(), "type": "title",
-                       "text": plain_text(node), "path": plain_text(node)})
+                       "text": plain_text(node, links=True), "path": plain_text(node, links=True)})
             return
         m = re.fullmatch(r"h([1-9])", tag)
         if m:
@@ -628,10 +641,11 @@ class DocParser:
         if tag == "pre":
             # code(14)：lark-cli XML = <pre lang wrap><code>…<br/>…</code></pre>——此前无分支，
             # 兜底 walk 不收 code 标签 text，代码文本全丢（守恒文本指纹暴露）。
-            # text 直接取 code.text（br 的 \n 已入流）：inline_text 的空白压缩会毁代码缩进
+            # text 取 code 的内联渲染（br 的 \n 已入流；不压缩空白，保代码缩进）：
+            # 聚合裸文本 code.text 会丢内联子节点里的链接/引用，与原文侧渲染不一致 → 守恒 exit 2
             code_el = next((c for c in node.children if c.tag == "code"), None)
             self.emit({"id": self.block_id(node) or self.new_id(), "type": "code",
-                       "text": (code_el.text or "").strip("\n") if code_el is not None else "",
+                       "text": raw_inline_text(code_el).strip("\n"),
                        "lang": node.attrs.get("lang") or "",
                        "wrap": node.attrs.get("wrap") or "",
                        "path": self.path_of(), "parent": parent_id})
@@ -639,7 +653,7 @@ class DocParser:
         if tag == "blockquote":
             # quote(15)/quote_container(34)：lark-cli XML = <blockquote><p>…</p>…</blockquote>
             # ——此前容器兜底折成 paragraph（顶层）或吸进 li.text（li 内），块型还原丢失
-            parts = (plain_text(seg) for seg in _segments(node))
+            parts = (plain_text(seg, links=True) for seg in _segments(node))
             self.emit({"id": self.block_id(node) or self.new_id(), "type": "quote",
                        "text": "\n".join(t for t in parts if t), "path": self.path_of(),
                        "parent": parent_id})
@@ -648,7 +662,7 @@ class DocParser:
             # todo(17)：lark-cli XML = <checkbox done="bool">文本</checkbox>（裸 text 节点）
             # ——此前未知标签兜底 walk 不收裸 text，待办文本全丢
             self.emit({"id": self.block_id(node) or self.new_id(), "type": "todo",
-                       "text": (node.text or "").strip(),
+                       "text": raw_inline_text(node).strip(),
                        "done": str(node.attrs.get("done") or "").lower() == "true",
                        "path": self.path_of(), "parent": parent_id})
             return
@@ -840,7 +854,9 @@ class DocParser:
                 block = {"id": self.new_id(), "type": "paragraph",
                          "text": txt, "path": self.path_of(),
                          "parent": row_id, "comments": None}
-                if len(txt) <= 32:
+                # 带格式标记（链接 / 粗体 / 删除线）的段不是小标题——文档引用在 plain 下也
+                # 渲染成链接，故按标记正则判而非「两种渲染相等」
+                if len(txt) <= 32 and not re.search(r"\]\(|\*\*|~~", txt):
                     block["subheading"] = True
                 self.emit(block)
             else:
@@ -1213,8 +1229,66 @@ _SELF_TEST_XML = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+def _self_test_link_contexts():
+    """内联元素落在「产物侧持久化文本」的容器与内容格裸段：原文侧与产物侧同款渲染
+    （守恒通过），且仅做判定的表头推断不因链接变长而翻转。"""
+    def parse(xml):
+        root = parse_tree(f"<doc>{xml}</doc>")
+        p = DocParser()
+        p.walk(root)
+        return root, p
+
+    cases = {
+        "h2": ('<h2 id="h">参见<a href="https://example.invalid/r">规范</a>章节</h2>',
+               "参见[规范](https://example.invalid/r)章节"),
+        "h2-wrap": ('<h2 id="hw"><span>包<a href="https://example.invalid/s">裹</a></span></h2>',
+                    "包[裹](https://example.invalid/s)"),
+        "h3-cite": ('<h3 id="h3">参考<cite type="doc" doc-id="W9" file-type="wiki" title="文档">x</cite></h3>',
+                    "参考[文档](/wiki/W9)"),
+        "quote": ('<blockquote id="q"><p>引<a href="https://example.invalid/q">用</a>说明</p></blockquote>',
+                  "引[用](https://example.invalid/q)说明"),
+        "li": ('<ul><li id="l">见<a href="https://example.invalid/l">链接</a></li></ul>',
+               "见[链接](https://example.invalid/l)"),
+        "pre": ('<pre id="c"><code>see <a href="https://example.invalid/p">doc</a>()<br/>next</code></pre>',
+                "see [doc](https://example.invalid/p)()\nnext"),
+        "todo": ('<checkbox id="k" done="false">待办<b>粗</b>与<a href="https://example.invalid/k">链</a></checkbox>',
+                 "待办粗与[链](https://example.invalid/k)"),
+    }
+    for name, (xml, want) in cases.items():
+        root, p = parse(xml)
+        _, problems = verify_conservation(root, p.blocks, list(p.media.values()))
+        assert not problems, f"{name}: 守恒失败 {problems}"
+        texts = [b.get("text") for b in p.blocks]
+        assert want in texts, f"{name}: 产物文本 {texts} 不含 {want!r}"
+    # 标题内链接同时进入 path（派生自 heading_text）
+    _, p = parse(cases["h2"][0] + '<p id="p1">正文</p>')
+    assert p.blocks[0]["type"] == "heading" and "[规范](https://example.invalid/r)" in p.blocks[1]["path"]
+
+    # 仅做判定的表头推断：链接不进入判定文本（links=False），表头照常判出
+    root, p = parse('<table><tr><td>见<a href="https://example.invalid/h">规范</a>说明文字</td><td>x</td></tr>'
+                    '<tr><td>a</td><td>b</td></tr></table>')
+    heads = [b["head"] for b in p.blocks if b.get("head")]
+    assert heads and "见规范说明文字" in heads[0], f"表头推断受链接影响：{heads}"
+
+    # 内容格裸段：带链接 / 粗体 / 文档引用的首段不标 subheading；裸文本短段照标
+    _, p = parse('<table><tr>'
+                 '<td id="c1"><a href="https://example.invalid/a">规范</a><p>说明一</p></td>'
+                 '<td id="c2"><b>模块名</b><p>说明二</p></td>'
+                 '<td id="c4"><cite type="doc" doc-id="W1" file-type="wiki" title="文档">x</cite><p>说明四</p></td>'
+                 '</tr></table>')
+    by_text = {b.get("text"): b for b in p.blocks}
+    for marked in ("[规范](https://example.invalid/a)", "**模块名**", "[文档](/wiki/W1)"):
+        assert "subheading" not in by_text[marked], f"{marked} 不应标 subheading"
+    # 裸文本短段照标 subheading：主夹具 x-0010 已断言，此处不重复
+    root, p = parse('<table><tr><td id="c1"><a href="https://example.invalid/a">规范</a><p>说明一</p></td>'
+                    '<td id="c2"><b>模块名</b><p>说明二</p></td></tr></table>')
+    _, problems = verify_conservation(root, p.blocks, list(p.media.values()))
+    assert not problems, f"内容格内联: 守恒失败 {problems}"
+
+
 def self_test():
     import copy
+    _self_test_link_contexts()
     root = parse_tree(_SELF_TEST_XML)
     p = DocParser()
     p.walk(root)

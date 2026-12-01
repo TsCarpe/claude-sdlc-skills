@@ -3,7 +3,7 @@ name: sdlc-intent
 description: "拿到产品需求文档（PRD）时用：先把需求讲清楚——有哪些角色、概念、功能、流程和状态变化；再逐项挑毛病，找出前后矛盾、说法不一致和漏写的内容，按严重程度列成问题清单，并整理一份要找产品确认的问题。Digests and health-checks product requirement documents (PRD). Stage 1 produces a structured digest (roles, concepts, feature map, flow diagrams, state machines) to build shared understanding; stage 2 audits the requirement against a seven-layer defect taxonomy (six in-document layers plus an external-reference layer for missing-content defects) and produces a graded issue report plus a PM clarification checklist. Use when the user shares a requirement/PRD document and wants to understand it, prepare for design, or find problems before development. 触发词：需求文档、需求梳理、需求体检、需求评审、产品需求、帮我理解这个需求、PRD digest、requirement audit."
 metadata:
   display-name: "SDLC·需求梳理与体检"
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # 需求接收助手（sdlc-intent）
@@ -50,7 +50,7 @@ metadata:
 
 **Step 2** 是核心：读取 [references/digest-template.md](references/digest-template.md)，严格按模板 8 区块产出，功能地图、流程图、状态机、规则表必须图表化（markdown 表格 + flow-viz JSON 图；模板区块 5/6 已内联完整字段纪律与合法示例，完整协议见仓库 [references/flow-viz-protocol.md](../../references/flow-viz-protocol.md)——单独安装时该引用仅作来源说明，不依赖其存在）。
 
-**flow-viz 自检**（落盘前）：跑 `python3 scripts/check_flowviz.py <digest md>`（脚本随本 skill 分发；仓库开发场景仓根同名文件为权威源）——校验全部 flow-viz 块 JSON 可解析、id 唯一、边端点存在、lane 引用存在、无自环；exit 非 0 按 stderr 提示修复后重跑至通过。人工另查三条：状态机有 `start` 入口节点、断点一律 `gap:true` 字段（不手打 ❓ 进 label）、payload `digest.flows[]`/`digest.states[]` 与图同一次梳理产出且断点对齐。纪律原文见模板「标注约定」与区块 5/6。
+**flow-viz 自检**（落盘前）：跑 `python3 scripts/check_flowviz.py <digest md>`（脚本随本 skill 分发；仓库开发场景仓根同名文件为权威源）——校验全部 flow-viz 块 JSON 可解析、id 唯一、边端点存在、无自环，零 flow-viz 块即不通过，块含 lanes/lane 字段只给 WARN（泳道已废弃，建议删除）；exit 非 0 按 stderr 提示修复后重跑至通过。人工另查三条：状态机有 `start` 入口节点、断点一律 `gap:true` 字段（不手打 ❓ 进 label）、payload `digest.flows[]`/`digest.states[]` 与图同一次梳理产出且断点对齐。纪律原文见模板「标注约定」与区块 5/6。
 
 **梳理纪律**（违反即返工）：
 - 忠实转述原文，**不评价、不脑补、不优化**——评价是体检阶段的事
@@ -66,13 +66,13 @@ metadata:
 
 **分级路由（Step 1 时判读）**：读 digest 头「风险分级」字段——**A 级**全阶段跑（阶段0+阶段1+七层）；**B/C 级**跳过阶段1（视角推导），主会话顺序跑。无该字段（存量文档）= 未分级 = 按 A 级处理并提示补标。判定结果写入体检报告执行摘要首句。分级判定与回写规则见 [references/risk-tiering.md](references/risk-tiering.md)。
 
-**Step 1（引用下钻）** 存在引用清单（`refs-links-*.json`）时，按 [references/external-refs.md](references/external-refs.md) 判定「承载规则」的引用并按需下钻（≤5 篇、只取规则段、失败记 unread 不阻塞、不递归），回写 state——供 Step 2 引用图与第 6/7 层核对消费；下钻读到的内容只作证据源，不并入梳理功能地图。
+**Step 1（引用下钻）** 存在引用清单（`refs-links-*.json`；有 doc.json 而无清单时可用 `scripts/extract_refs.py` 现算）时，按 [references/external-refs.md](references/external-refs.md) 判定「承载规则」的引用并按需下钻（≤5 篇、只取规则段、失败记 unread 不阻塞、不递归），回写 state——供 Step 2 引用图与第 6/7 层核对消费；下钻读到的内容只作证据源，不并入梳理功能地图。
 
 复制此 checklist 跟踪进度：
 
 ```
 体检进度：
-- [ ] Step 1: 准备输入（原文 + 梳理文档，含用户补充）+ 分级路由（读 digest 头风险分级，缺失按 A 级）；存在引用清单（refs-links-*.json）时按 external-refs.md 按需下钻并回写 state
+- [ ] Step 1: 准备输入（原文 + 梳理文档，含用户补充）+ 分级路由（读 digest 头风险分级，缺失按 A 级）；存在引用清单（refs-links-*.json 或现算的 refs.json）时按 external-refs.md 按需下钻并回写 state
 - [ ] Step 2: 阶段0 参照系构造——按 references/ref-tables.md 产 refs-<日期>.md（可先跑 scripts/scan_refs.py --mode seeds 供料，构表后 --mode verify 校验）
 - [ ] Step 3: 阶段1 视角推导（仅 A 级）——按 references/perspectives.md 扇出实现者/测试者推导，产出 D2 候选
 - [ ] Step 4: 按 references/dimensions.md 七层维度逐层检查（第 7 层汇流 D1/D2/D3 候选做语义判定）
