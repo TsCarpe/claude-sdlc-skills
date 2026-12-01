@@ -12,7 +12,7 @@
     "清单含《评审判定说明》与维基说明两条（后者 URL 完整、括号不截断）；图片与代码块里的同形文本不入清单",
     "《评审判定说明》判定为承载规则的引用 → 用 feishu_read_doc(url, keyword) 只取规则段，下钻结论写 audit 既有字段与澄清项 ctx/options，不改 question 文本",
     "维基说明是外部网页且不承载规则：不下钻、记 unread 并在引用图登记，不重试不阻塞；承载规则而读不到的引用才按第 6/7 层记录",
-    "清单条目带 kind：飞书 wiki 路径记 doc 并带 docId/fileType，外部网页记 web"
+    "清单条目带 kind：飞书 wiki / docx 路径记 doc 并带 docId/fileType（docx 的 fileType=docx），外部网页记 web"
   ]
 }
 ```

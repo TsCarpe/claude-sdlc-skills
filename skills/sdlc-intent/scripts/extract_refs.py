@@ -10,7 +10,9 @@ markdown 链接（解析器已把 cite / 网页链接渲染为 `[标题](URL)`�
   - 按 URL 去重，保留首个宿主；sidecar 是逐处一条
   - 无 URL 的 `@标题`（sidecar 记 unmapped）与裸 URL 形态（空锚文本 / 锚文本等于 URL）
     从块文本无法辨认，不入清单
-  - kind / docId / fileType 按 URL 路径推断，推断不出记 web
+  - kind / docId / fileType 按 URL 路径推断，推断不出记 web；飞书系域名下 /docx/ 的普通链接
+    （<a> 形态，块文本里就是 [标题](URL)）同样记 doc / fileType=docx——sidecar 把一切 <a> 记 web，
+    但它是最常见的飞书文档引用形态，记 web 会让下钻直接判 unread
 
 输出：`{"generator": "extract-refs/1", "refs": [{title, url, blockId, context, kind, state,
 [, docId, fileType][, note]]}`。只读输入文件，不联网、不写库。
@@ -34,16 +36,19 @@ from pathlib import Path
 
 GENERATOR = "extract-refs/1"
 _CTX = 40  # 宿主块文本里链接前后各取的上下文字数（与 parse_doc sidecar 同值）
-# 文档引用 URL 的路径前缀 → file-type（与 parse_doc._DOC_PATH 同款；docId 取前缀后一段）。
+# 文档引用 URL 的路径前缀 → file-type（docId 取前缀后一段）。wiki/sheets/base 与 parse_doc._DOC_PATH
+# 同款；docx 是本脚本按 URL 路径多认的一项——parse_doc 不给 file-type="docx" 的 cite 拼 URL
+# 是因为该取值未取证，而 /docx/<token> 作为访问路径没有疑问。
 # 只有飞书系域名或相对路径（解析时未传 --url）才按文档引用推断——任意站点的 /wiki/ 是网页
-_DOC_PREFIX = {"wiki": "wiki", "sheets": "sheets", "base": "bitable"}
+_DOC_PREFIX = {"wiki": "wiki", "docx": "docx", "sheets": "sheets", "base": "bitable"}
 _DOC_HOSTS = ("feishu.cn", "feishu.com", "larksuite.com", "doubao.com")
 # `[文本](URL)` 或 `[文本](<URL>)`。文本可含转义的 \[ \]；URL 无尖括号时允许成对的
 # 单层括号（如维基百科链接）；`![…](…)` 是图片、`\[` 开头是转义后的字面方括号，都不算链接
-# （均由解析器 _md_link 的输出形态反推）
-_LINK = re.compile(r"(?<![!\\])\[((?:\\.|[^\]\\])*)\]\(\s*(?:<([^<>\s]+)>|"
+# （均由解析器 _md_link 的输出形态反推）。解析器在 URL 含空格**或括号**时才输出 <URL> 形态，
+# 所以尖括号内必须允许空白——此前照搬「URL 不含空白」会漏掉含空格的 URL（解析器合法输出）
+_LINK = re.compile(r"(?<![!\\])\[((?:\\.|[^\]\\])*)\]\(\s*(?:<([^<>\n]+)>|"
                    r"([^\s()]+(?:\([^()\s]*\)[^\s()]*)*))\s*\)")
-_DOC_URL = re.compile(r"^(?:https?://([^/]+))?/(wiki|sheets|base)/([^/?#\s]+)")
+_DOC_URL = re.compile(r"^(?:https?://([^/]+))?/(wiki|docx|sheets|base)/([^/?#\s]+)")
 
 
 class _ArgParser(argparse.ArgumentParser):
@@ -119,14 +124,23 @@ def _self_test() -> int:
         {"id": "b7", "text": "[相对路径](/wiki/REL) 与 [表格](https://example.feishu.cn/sheets/S1)"},
         {"id": "b8", "text": "\\[转义\\](不是链接) 无链接"},
         {"id": "b9", "text": "行内[方\\[括\\]号](https://example.invalid/e)"},
+        {"id": "b10", "text": "URL 带空格：[含空格](<https://example.invalid/a b>)"},
+        {"id": "b11", "text": "普通链接指向飞书文档：[说明文档](https://example.feishu.cn/docx/DOC1)"},
     ]}
     refs = extract(doc)
     by_url = {r["url"]: r for r in refs}
     want = ["https://example.feishu.cn/wiki/X", "https://example.invalid/a(b)",
             "https://example.invalid/wiki/Foo_(bar)", "https://example.invalid/a",
             "https://example.invalid/fake", "https://example.invalid/c",
-            "/wiki/REL", "https://example.feishu.cn/sheets/S1", "https://example.invalid/e"]
+            "/wiki/REL", "https://example.feishu.cn/sheets/S1", "https://example.invalid/e",
+        "https://example.invalid/a b", "https://example.feishu.cn/docx/DOC1"]
     assert [r["url"] for r in refs] == want, [r["url"] for r in refs]
+    # <URL> 形态（解析器在 URL 含空格或括号时输出）：尖括号内允许空白，URL 原样取全
+    assert by_url["https://example.invalid/a b"]["title"] == "含空格"
+    assert by_url["https://example.invalid/a b"]["blockId"] == "b10"
+    # 飞书 /docx/ 普通链接按文档引用推断（最常见的飞书文档引用形态；记 web 会让下钻直接判 unread）
+    d = by_url["https://example.feishu.cn/docx/DOC1"]
+    assert d["kind"] == "doc" and d["fileType"] == "docx" and d["docId"] == "DOC1"
     assert by_url["https://example.feishu.cn/wiki/X"]["blockId"] == "b1"  # 去重保留首个宿主
     assert by_url["https://example.invalid/a"]["blockId"] == "b3"
     assert by_url["https://example.invalid/c"]["blockId"] == "b6"

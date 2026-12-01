@@ -16,7 +16,8 @@
   飞书 docx/wiki 用只读工具 `feishu_read_doc`。
 - **现算清单与 sidecar 的差异**（脚本接口约定，勿擅自改）：按 URL 去重、保留首个宿主
   （sidecar 逐处一条）；条目为 `title / url / blockId / context / kind / state`，文档引用另带
-  `docId / fileType`；没有 `unmapped` 条目，无 URL 的 `@标题` 与裸 URL 形态的链接都取不到——
+  `docId / fileType`；飞书系域名下 `/docx/` 的普通链接也记 `doc`（`fileType=docx`；sidecar 把一切
+  `<a>` 记 `web`）；没有 `unmapped` 条目，无 URL 的 `@标题` 与裸 URL 形态的链接都取不到——
   这两类在现算路径不产生「引用类型未登记访问路径」命中，属已知盲区。
 
 ## 何时下钻（触发判定）

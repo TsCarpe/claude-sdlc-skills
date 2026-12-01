@@ -2,6 +2,13 @@
 
 ## 未发布
 
+平台侧 CR 回流批（sdlc-platform-server 2026-12-01 对近期改动的 CR：导入门禁 oracle 的链接面把解析器的四种合法输出误判成「链接缺失」、整单导入失败；连带修现算脚本两处同源缺口）：
+
+- **skills/sdlc-intent/scripts/extract_refs.py**：① `<URL>` 分支此前不允许空白——解析器 `_md_link` 在 URL 含空格**或**括号时才输出 `<URL>`，含空格的 URL 因此提取不到引用；改尖括号内允许空白（换行除外）。② 飞书系域名下 `/docx/` 的普通链接由 web 改记文档引用（`kind=doc`、`fileType=docx`、带 `docId`）——sidecar 把一切 `<a>` 记 web，但它是最常见的飞书文档引用形态，记 web 会让下钻直接判 unread；非飞书域名的 `/docx/` 仍是网页。`parse_doc._DOC_PATH` 的 docx 取证待办不变（那是 cite 的 `file-type="docx"` 取值未证实，与 `/docx/<token>` 访问路径无关）。self-test 同步补两种形态；接口不变（`--doc` / `--out`、`generator`、按 URL 去重）
+- **skills/sdlc-intent/references/external-refs.md**：现算清单与 sidecar 的差异清单补 docx 一条
+- **sdlc-intent evals**：eval-21 的 kind 期望同步（wiki / docx 路径记 doc）
+- **版本号**：sdlc-intent 1.2.0 → 1.2.1
+
 CR 修复批（对 11-17 以来的改动做双路 CR：业务连续性 / 数据一致性 + 官方 Skill 编写最佳实践对照；方案经全新上下文代理对抗式评审后落地）：
 
 - **skills/sdlc-intent/scripts/parse_doc.py**（0.8.0 → 0.8.1）：① 网页链接落在标题 / title / 引用块时守恒自检误判 exit 2、产物不落盘（0.8.0 回归：原文侧按链接形态渲染，产物侧这三类块取纯文本丢了 href）——产物侧改按同款渲染（`_inline` 增 `links` 开关，只给持久化文本的容器启用；表头推断、整段粗体、行标签等判定用的文本不含链接，行为不变）；② 内容格首段带链接 / 粗体 / 删除线 / 文档引用时被误标 `subheading`（同为 0.8.0 回归）——改按标记正则判，裸文本短段照标；③ 既有缺口一并修：代码块、待办块取聚合裸文本，内联子节点里的链接 / 引用丢失，同样导致 exit 2——改按内联渲染。self-test 新增 `_self_test_link_contexts`（七类容器 + 表头推断不受链接影响 + 内容格标记）。已知未修：`<title>` 在 Python ≥3.13 被 HTMLParser 当 RCDATA，内联标签不解析、原文标签漏进 text（既有行为）
