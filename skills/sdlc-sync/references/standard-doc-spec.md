@@ -50,12 +50,57 @@
    - 规则正文：原文规则 + 已答复结论合入（✅ 标注 seq）
    - 废弃条款：~~删除线~~ + 定案说明（如"总则句废弃，以 需求.FR-32 为准"）
    - 未答复/字面待复核：按假设口径行文，⚠️ 标注
-   - 逻辑载体双呈现：状态机流转、字段×状态矩阵、校验规则（阈值/枚举/依赖）、时序约束文本化；状态机（及跨角色/页面级流程图，如需图示）用 flow-viz JSON 图 fenced 块（```flow-viz，状态机 `kind:"state"`、流程 `kind:"flow"`）＋**流转边表**双呈现——状态机图后必须跟流转边表（列：从｜触发｜至｜出处，与 digest §6 边表同构），图供平台渲染与人读，边表是程序可解析的速查面（枚举闭包的载体）。不使用 mermaid 文本图（机检 `flowviz-carrier` 项 FAIL 拦截）。flow-viz 字段纪律与合法示例见仓库 references/flow-viz-protocol.md（单独安装时仅作来源说明，不依赖其存在）；状态机成图纪律对齐 digest：入口 `type:"start"`（原文未定义入口时首边 label 带 ❓）、自环不表达（写节点 note）、未定义状态/流转 `gap:true` 入图并在边表以 ? 行双呈现
+   - 逻辑载体双呈现：状态机流转、字段×状态矩阵、校验规则（阈值/枚举/依赖）、时序约束文本化；状态机（及跨角色/页面级流程图，如需图示）用 flow-viz JSON 图 fenced 块（```flow-viz，状态机 `kind:"state"`、流程 `kind:"flow"`）＋**流转边表**双呈现——状态机图后必须跟流转边表（列：从｜触发｜至｜出处，与 digest §6 边表同构），图供平台渲染与人读，边表是程序可解析的速查面（枚举闭包的载体）。不使用 mermaid 文本图（机检 `flowviz-carrier` 项 FAIL 拦截）。flow-viz 字段纪律与合法示例见下方「flow-viz 速查」（完整协议见仓库 references/flow-viz-protocol.md，单独安装时仅作来源说明，不依赖其存在）；状态机成图纪律对齐 digest：入口 `type:"start"`（原文未定义入口时首边 label 带 ❓）、自环不表达（写节点 note）、未定义状态/流转 `gap:true` 入图并在边表以 ? 行双呈现
 
 N+1、遗留假设汇总（需求.Axx，⚠️）     ← 边界的兜底清单
 N+2、附录 A · 澄清结论表              ← 裁决记录，全文引用的落点
 N+3、附录 B · 章节编号与引用修正（有此类修正时）
 N+4、附录 C · 废弃条款清单（有废弃条款时）
+```
+
+**flow-viz 速查**（图块的 fenced 语言标写 `flow-viz`，块内是单一 JSON 对象；不写注释与尾逗号；不写 `lanes` / `lane`，泳道已废弃）：
+
+- 顶层：`kind`（`state` 状态机 / `flow` 流程图，一张图一个）、`dir`（可选，`TD` 缺省 / `LR`）、`nodes`、`edges`
+- 节点：`id`（全图唯一，必填）、`type`、`label`（短句）、`src`（条款级出处）、`gap:true`（原文未定义的断点，渲染为 ❓）、`note`（附注）
+  - `state` 图的 `type`：`start`（入口，一张图一个）/ `state`；原文未定义入口时 start 的首条边 `label` 带 ❓
+  - `flow` 图的 `type`：`step` / `decision`（判定分支）/ `end`；`no` 为主链序号
+- 边：`from`、`to`（必须指向已声明的节点）、`label`（流转触发 / 分支条件）、`dashed:true`（依赖虚线）；不写自环（原文明说的自迁移写节点 `note`）
+- 状态机图后必须跟流转边表；未定义的流转 `gap:true` 入图，并在边表以 `?` 行双呈现
+
+状态机最小示例：
+
+```json
+{
+  "kind": "state",
+  "nodes": [
+    { "id": "s0", "type": "start" },
+    { "id": "s1", "type": "state", "label": "待支付", "src": "详述3·1" },
+    { "id": "s2", "type": "state", "label": "已支付", "src": "详述3·2" }
+  ],
+  "edges": [
+    { "from": "s0", "to": "s1", "label": "下单" },
+    { "from": "s1", "to": "s2", "label": "支付成功" }
+  ]
+}
+```
+
+流程图最小示例（判定分支与断点）：
+
+```json
+{
+  "kind": "flow",
+  "nodes": [
+    { "id": "a1", "type": "step", "no": 1, "label": "提交订单", "src": "详述4·1" },
+    { "id": "a2", "type": "decision", "no": 2, "label": "库存是否充足" },
+    { "id": "a3", "type": "end", "no": 3, "label": "下单完成", "src": "详述4·2" },
+    { "id": "a4", "type": "end", "label": "缺货处置未定义", "gap": true }
+  ],
+  "edges": [
+    { "from": "a1", "to": "a2" },
+    { "from": "a2", "to": "a3", "label": "是" },
+    { "from": "a2", "to": "a4", "label": "否" }
+  ]
+}
 ```
 
 **附录体系**（章标题须含「附录 A」「附录 B」「附录 C」字样——机检脚本按此定位表体，标题只写「附录：澄清结论表」而无 A 字样会触发 WARN）：
@@ -117,7 +162,7 @@ N+4、附录 C · 废弃条款清单（有废弃条款时）
 - [ ] 记号语义抽查：〔Pxx〕处条款与该 P 的 answerText 关键词重叠度过低时提示"疑似按主题相近错挂"（`p-semantic`，WARN 级，需 --answers）
 - [ ] 「本期不做/⛔」正文章节字符占比 ≤5%（`scope-discipline`，WARN 级；范围外内容以整章留档即超阈值）
 - [ ] 自包含声明与正文一致：声明「自包含/不依赖任何外部」后，正文不得出现「以原型为准/以页面示例为基准/详见附件/见飞书原文」等依赖表述（「原型…报废/废弃」反向语境豁免）（`self-contained`；未声明时不检查）
-- [ ] 图载体合法：全文零 ```mermaid 围栏（图载体已统一 flow-viz JSON，不可程序解析的文本图一律 FAIL 拦截）；每个 ```flow-viz 块为可解析的单一 JSON 对象、kind ∈ {"flow","state"}、nodes 非空、edges 为数组，围栏必须闭合——JSON 坏/kind 非法即 FAIL（块不合法时平台按原始代码块降级展示，不得发布）（`flowviz-carrier`；重复 id/悬空边/自环等深度结构由平台渲染端宽容规则丢弃并提示，落盘前宜跑仓根 `scripts/check_flowviz.py`（存在时）复核）
+- [ ] 图载体合法：全文零 ```mermaid 围栏（图载体已统一 flow-viz JSON，不可程序解析的文本图一律 FAIL 拦截）；每个 ```flow-viz 块为可解析的单一 JSON 对象、kind ∈ {"flow","state"}、nodes 非空、edges 为数组，围栏必须闭合——JSON 坏/kind 非法即 FAIL（块不合法时平台按原始代码块降级展示，不得发布）（`flowviz-carrier`；重复 id/悬空边/自环等深度结构由平台渲染端宽容规则丢弃并提示，落盘前不要对标准文档跑仓根 `scripts/check_flowviz.py`——它面向 digest，零 flow-viz 块即不通过，而标准文档的图是可选的）
 - [ ] 失败态可测（分档）：flow-viz 状态图（`kind:"state"`）中指向「失败」态节点的边，边 label 不得与目标态同名或为空——同义反复即未写进入条件（`failure-trigger` FAIL，确定性判定）；其余失败态边（有 label/行文「→ X失败」提及）由机检出全量清单（WARN，不拦截），合成时逐条裁决：state 图边补写明确进入条件（超时/错误场景/判定依据，从原文时限/异常条款取材，写进边 label），inline 行文提及且上下文已有条件可保留（无失败态边时不检查；`kind:"flow"` 流程图的失败分支是路径条件不是状态进入条件，不参与判定）
 - [ ] 挂起项投影：status=deferred 的澄清项须在正文有〔Pxx·挂起〕标注或遗留假设章登记——「挂起→遗留假设」不能只停留在发布记录层（`deferred-link`，WARN 级，需 --answers）
 

@@ -610,7 +610,7 @@ class Checker:
         块为可解析的单一 JSON 对象、kind∈{"flow","state"}、nodes 非空、edges 为数组;
         ③flow-viz 围栏必须闭合(开栅栏无闭栅栏显式报,不留给 raw-json 兜底误导)。
         深度结构(重复 id/悬空边/自环)不在本项——平台渲染端宽容规则丢弃并提示,
-        落盘前宜跑仓根 scripts/check_flowviz.py(存在时)复核,此处避免第三份副本。"""
+        仓根 scripts/check_flowviz.py 面向 digest(零块即 FAIL),不对标准文档跑;此处避免第三份副本。"""
         details = []
         if MERMAID_FENCE.search(self.doc):
             first = next((i + 1 for i, l in enumerate(self.doc.splitlines())
@@ -678,9 +678,14 @@ class Checker:
                 desc = str(e.get("label") or "").strip()
                 desc_n = desc.rstrip("。，；,;：: ")
                 # 逐边行定位(仅工单辅助,不影响判定):块内自 cursor 起找 "to": <json.dumps(to_id)>;
-                # 压缩单行/形态怪找不到时回退块围栏行
-                pat = re.compile(r'"to"\s*:\s*' + re.escape(json.dumps(e["to"])))
-                m2 = pat.search(b["raw"], cursor)
+                # 先按原文形态(ensure_ascii=False,中文 id 不转义)找,找不到再按 \uXXXX 转义形态找;
+                # 压缩单行/形态怪都找不到时回退块围栏行
+                m2 = None
+                for dumped in (json.dumps(e["to"], ensure_ascii=False), json.dumps(e["to"])):
+                    pat = re.compile(r'"to"\s*:\s*' + re.escape(dumped))
+                    m2 = pat.search(b["raw"], cursor)
+                    if m2:
+                        break
                 line = b["start_line"] + b["raw"][:m2.start()].count("\n") if m2 else b["start_line"]
                 if m2:
                     cursor = m2.end()
