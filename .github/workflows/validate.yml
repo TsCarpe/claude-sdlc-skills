@@ -139,6 +139,17 @@ jobs:
       - name: parse_doc 内容守恒自检（--self-test）
         run: python3 skills/sdlc-intent/scripts/parse_doc.py --self-test
 
+      - name: extract_refs 引用清单现算自检（--self-test）
+        run: python3 skills/sdlc-intent/scripts/extract_refs.py --self-test
+
+      - name: flow-viz 机检自检（权威源 + skill 分发副本，--selftest）
+        run: |
+          python3 scripts/check_flowviz.py --selftest
+          python3 skills/sdlc-intent/scripts/check_flowviz.py --selftest
+
+      - name: 套件成员与 marketplace 一致（build_suite_bundle 出包到临时目录）
+        run: python3 scripts/build_suite_bundle.py --out "$RUNNER_TEMP/sdlc-suite-ci.zip"
+
       # compare.py 顶层 import PIL，缺依赖 exit 2（P1-3 潜在第二红灯）；显式安装保证自检真的跑
       - name: 视觉比对依赖（Pillow）
         run: python3 -m pip install --disable-pip-version-check Pillow==12.3.0

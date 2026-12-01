@@ -2,6 +2,25 @@
 
 ## 未发布
 
+CR 修复批（对 11-17 以来的改动做双路 CR：业务连续性 / 数据一致性 + 官方 Skill 编写最佳实践对照；方案经全新上下文代理对抗式评审后落地）：
+
+- **skills/sdlc-intent/scripts/parse_doc.py**（0.8.0 → 0.8.1）：① 网页链接落在标题 / title / 引用块时守恒自检误判 exit 2、产物不落盘（0.8.0 回归：原文侧按链接形态渲染，产物侧这三类块取纯文本丢了 href）——产物侧改按同款渲染（`_inline` 增 `links` 开关，只给持久化文本的容器启用；表头推断、整段粗体、行标签等判定用的文本不含链接，行为不变）；② 内容格首段带链接 / 粗体 / 删除线 / 文档引用时被误标 `subheading`（同为 0.8.0 回归）——改按标记正则判，裸文本短段照标；③ 既有缺口一并修：代码块、待办块取聚合裸文本，内联子节点里的链接 / 引用丢失，同样导致 exit 2——改按内联渲染。self-test 新增 `_self_test_link_contexts`（七类容器 + 表头推断不受链接影响 + 内容格标记）。已知未修：`<title>` 在 Python ≥3.13 被 HTMLParser 当 RCDATA，内联标签不解析、原文标签漏进 text（既有行为）
+- **skills/sdlc-intent/scripts/extract_refs.py**：接口不变（`--doc` / `--out`、`generator`、按 URL 去重——平台提示词与测试依赖），修四项——带括号 URL 被截断（支持 `[t](<u>)` 与单层成对括号）、图片 `![…](…)` 与代码块里的同形文本误入清单、链接文本的 `\[` `\]` 转义；新增 `kind` / `state`（飞书系域名或相对路径的 `/wiki/`、`/sheets/`、`/base/` 记文档引用并带 `docId` / `fileType`，其余记 web；相对路径记 `linked` 并附 note）、输入读不出 / JSON 损坏的中文报错（exit 2，用法错误 exit 3）、`--out` 缺省落 doc.json 同级 `refs-links-<日期>.json`、目录自建与原子写、`--self-test`
+- **skills/sdlc-intent/references/external-refs.md / doc-pipeline.md / SKILL.md**：现算清单与 sidecar 的差异如实声明（按 URL 去重、无 unmapped 条目、裸 URL 形态取不到——现算路径不产生「引用类型未登记」命中，属已知盲区）；平台会话 web / sheet / bitable 的 unread 同样按第 6/7 层记录（平台口径不变）；「找不到 sidecar」条限定为本地会话既无 sidecar 也无 doc.json；补现算命令行与 Step 1 触发条件；`SKILL.md` flow-viz 自检描述去掉已废弃的「lane 引用存在」，补「零块即不通过、lanes/lane 仅 WARN」
+- **sdlc-intent evals**：新增 eval-21（无 sidecar 时现算引用清单，官方 JSON + 判负红线）
+- **skills/sdlc-sync/SKILL.md**：① 仓库级 `sdlc/.platform` 的固化收紧——只有用户本轮明确给出的地址才写入；来自环境变量的地址不自动写文件（个人环境配置不升级为仓库级配置），只提示可用 `bind --platform` 固化；② `bind --platform` 给出缺省 `127.0.0.1:8888` 时不写入；写入本机 / 私网地址时提示属个人环境地址、勿提交 git；③「建议提交 git」限定为团队共享地址。eval-o 与索引同步
+- **skills/sdlc-sync/references/payload-schema.md**：publish 语义残留旧措辞「逻辑载体文本化 / 定案处」，对齐为「逻辑载体双呈现 / 定案标注」（与 SKILL.md、standard-doc-spec §2 一致）
+- **skills/sdlc-sync/references/standard-doc-spec.md**：§2 内联 flow-viz 字段清单与状态机 / 流程图最小示例（原为 SKILL.md → spec → 仓根协议的两层引用，单装时无样例可循）；机检清单「宜跑仓根 check_flowviz」改为不对标准文档跑（该脚本面向 digest，零块即不通过，标准文档的图是可选的）
+- **skills/sdlc-sync/scripts/check_standard_doc.py**：failure-trigger 的行号定位对中文节点 id 失效（`json.dumps` 默认 `\uXXXX` 转义，块内是原样中文）——先按原样形态找，再按转义形态找
+- **skills/sdlc-platform/SKILL.md**：① `import` 子命令去向定清——先查状态，迭代不存在（或没给迭代名）走「新建迭代」，已存在按 `step` 说话、不重发导入（原为 description 与调用表写「调 import_requirement」、用户命令表与 import_failed 行导向平台按钮，三处不一）；② `<平台地址>` 在「前置」只定义一次（原样取环境变量，已含协议），「交给开发」兜底去掉写死的 `http://`；③「看原文」声明信任前提并限定只执行 `bashCommand` / `powershellCommand` 两个字段；④「不在这一版」改为「不在本 skill 范围」。新增 eval-11（import 去向，三场景）
+- **skills/sdlc-design/references/design-template.md**：落盘回报里的 `bind <需求名> <卡号>` 改为 `<REQ-ID>`（与 sdlc-sync 用法串一致）
+- **templates/large-req-stage2-template.md**：头部字段枚举补「输入降级声明」；文首加目录
+- **CI（.github/workflows/validate.yml）**：新增 `extract_refs.py --self-test`、`check_flowviz.py --selftest`（权威源 + 分发副本）、`build_suite_bundle.py` 出包到临时目录（MEMBERS 与 marketplace 一致性从打包时提前到 CI）；`build_suite_bundle.py` 的 OK 行显式打印命名空间与可见性
+- **仅登记不修**：提交 `71d1915` 的提交信息只有一个「+」（已推送，改写需 force push）；`scripts/build_suite_bundle.py` 写死的 SkillHub API group 与 `--visibility` 缺省 `PUBLIC` 待定
+- **版本号**：sdlc-intent 1.1.0 → 1.2.0；sdlc-sync 1.1.2 → 1.2.0；sdlc-platform 1.2.0 → 1.2.1；sdlc-design 1.2.0 → 1.2.1
+- **冒烟**（三个全新上下文子代理，不喂评估文件，主会话判卷）：sdlc-sync 三轮全中（env 来源不写仓库级文件 / 用户要把本机地址配进仓库时不擅自写入 / bind 缺省地址不落盘且卡级凭据保留）；sdlc-platform 四条中三条全中（import 无迭代名 / import 已存在迭代 / handoff 兜底链接不补 `http://`），第三条只验证到路由——夹具来源用了示例域名、被「还是示例」规则拦截，未走到调导入；sdlc-intent 平台现算路径全中（现算不跳过 Step 1 / 承载规则的飞书文档下钻 verified / 不承载规则的网页记 unread）。冒烟后补两处措辞未复跑：bind 写入本机地址「照常写入并提示」；平台会话 unread 仅「承载规则而读不到的」才按第 6/7 层记录
+- **冒烟暴露的既有缺口（未修）**：sdlc-platform `handoff` 在工具未返回 `copyForDeveloper` 时要求「按同一模板现拼」，但 skill 内没有该四节模板正文
+
 sdlc-intent 引用文档进入需求质检批（引用保真补齐 + 引用清单 sidecar + 按需下钻；方案经全新上下文代理对抗式评审，3 blocker + 8 should-fix 全部吸收后落地）：
 
 - **scripts/parse_doc.py**（0.7.0 → 0.8.0）：① citation 参考文献容器（`<cite type="citation">`，内装 `<a>` 链接）不再折成光杆 `@`——按子节点内联递归渲染（lark 写入规范形态，真实 fetch 输出未观测，属防御性支持；真实语料零文档受影响）；块级 citation 容器折成 paragraph 成块——防原文侧已渲染而产物侧无块、守恒必炸的不对称；`count_links` 分类修正：容器不计 `users`、子 `<a>` 计 `web`、未知空 cite 不计数。② 新增 `--refs-out`：解析同会话产出引用清单 sidecar（文档引用/网页链接结构化条目，含宿主块 blockId/±40 字上下文；state 解析期 linked/unmapped，体检下钻后回写 verified/unread；守恒门通过后才落盘）；self-test 补 citation 容器/空容器/丢链接变异必败/清单断言，`generator` 版本断言随升 0.8。③ docx 路径映射**未登记**（取证中）：`file-type="docx"` 取值在 golden 样本、lark-cli 文档、server 仓均零出现，
@@ -17,6 +36,7 @@ sdlc-intent 引用文档进入需求质检批（引用保真补齐 + 引用清�
 - **sdlc-platform**：SKILL.md 导入成功回复的「平台原文链接」行改为代码块形态并声明 `<平台地址>`/`{requirementId}` 为占位符——防尖括号被误当 XML 标签或真实链接（动机同 316a991 的 description 尖括号修正；行为性小修不升版本，同先例）
 - **三仓**：平台 server 仓 vendor 副本未同步不影响外部导入链路（落库终检只复算产物侧、oracle 链接面单向包含，代码级结论见方案）；同步 vendor 后平台链路才获得本批解析修复，server 侧 test_v4_import.py 双仓固定向量需随 vendor PR 联动；web 仓无新字段渲染，不改
 - **版本号**：sdlc-intent 1.0.2 → 1.1.0；sdlc-sync 1.1.1 → 1.1.2
+- **scripts/extract_refs.py（新增）/ references/external-refs.md（补平台链路）**（2026-11-30，平台质检接入）：平台 `quality_check` 不产 sidecar——体检 Step 1 从已落盘的 `intake/doc-<日期>.json` 块文本现算引用清单（`extract_refs.py`：`[标题](URL)` + blockId + ±40 字上下文、URL 去重），再用平台只读工具 `feishu_read_doc` 下钻飞书 docx/wiki（`keyword` 只取规则段；web / sheet / bitable / 无权限一律 unread、不阻塞）；结论写 audit 既有字段与澄清项 `ctx`/`options`，不改 question（平台重推保护按 seq+question 逐字一致）。引用清单不落库、不进 payload、不产 artifact。本地梳理会话仍走 `parse_doc --refs-out` sidecar + lark-cli。平台侧（`docx.py`/`read.py`/`tools.py`/`prompts.py`）是平台仓改动，不回上游；导入链路 `fetch.py` 本批未动
 
 sdlc-design 冒烟剩余缺口批（A 组十条 + 无 ER 基线 + B 组五条；方案经全新上下文代理对抗式评审，评审意见逐条到仓库重验后落地）：
 

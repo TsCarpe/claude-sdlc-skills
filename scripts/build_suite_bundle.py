@@ -162,7 +162,8 @@ def main() -> None:
             count += 1
 
     ref = git("rev-parse", "--short", args.ref).decode().strip()
-    print(f"OK: {out}（{args.mode} {SUITE_SLUG}@{args.version}，{len(names)} 个成员 / {count} 个文件，来自 {ref}）")
+    print(f"OK: {out}（{args.mode} {SUITE_SLUG}@{args.version}，命名空间 {args.namespace}，"
+          f"可见性 {args.visibility}，{len(names)} 个成员 / {count} 个文件，来自 {ref}）")
     for n in names:
         print(f"  {'*' if n == ENTRY else ' '} {n} {meta[n]['version'] or '(时间版本)'}")
 

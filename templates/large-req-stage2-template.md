@@ -5,12 +5,14 @@
 > **机制化承载**：本骨架已由 `skills/sdlc-design/references/design-template.md` 机制化承载（skill 侧自包含最新版，含头部字段/Q 表/§0-§8 全量结构）；本模板保留作 playbook 配套文档。已知差异四点：① 术语映射——本模板「child」= design-template「切片」；② 本模板 implement.md 的「回滚点」节在 skill 路径由切片期承载（design-template 无对应节）；③ 本模板「上半部为字段级 ER（第一段产物）」的文档形状在 skill 路径中 ER 只作外部基线引用（design-template §1 仅表结构现状）；④ 示例编号写法与 dev.md 条款以 design-template 为准。
 > **核心定位**：承上启下——把第一段业务全貌翻译成技术骨架，给 child prd 提供「不用现场设计」的技术依据。child prd 应只做内联+裁剪；若一半内容是现场设计，说明本段缺项。
 
+> **目录**：design.md 骨架——§0 方案总览与备选 / §1 数据模型落地 / §2 接口契约 / §3 公共资产清单 / §4 分层文件规划 / §5 公共组件清单 / §6 关键实现决策 D 表 / §7 实施切分约束 / §8 风险与边界；implement.md 骨架——切分建议表 / 横切功能点核验矩阵 / 验证方式 / 回滚点
+
 ---
 
 # design.md 骨架（下半部）
 
 > 输入源：parent `prd.md`（全貌文档）+ ER 基线；上半部为字段级 ER（第一段产物）
-> 节号与 `skills/sdlc-design/references/design-template.md` A 级骨架一一对齐（§0-§8）；头部字段（风险分级/输入锚点/偏差回写/体检问题去向/Q 表）在 skill 路径由 design-template 头部承载，本手工链路沿用「上半部 ER + 下半部骨架」形状（差异见文首「机制化承载」注③）
+> 节号与 `skills/sdlc-design/references/design-template.md` A 级骨架一一对齐（§0-§8）；头部字段（风险分级/输入锚点/输入降级声明/偏差回写/体检问题去向/Q 表）在 skill 路径由 design-template 头部承载，本手工链路沿用「上半部 ER + 下半部骨架」形状（差异见文首「机制化承载」注③）
 
 ## 0. 方案总览与备选
 
