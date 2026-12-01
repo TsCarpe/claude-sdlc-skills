@@ -12,7 +12,7 @@ CR 修复批（对 11-17 以来的改动做双路 CR：业务连续性 / 数据�
 - **skills/sdlc-sync/references/payload-schema.md**：publish 语义残留旧措辞「逻辑载体文本化 / 定案处」，对齐为「逻辑载体双呈现 / 定案标注」（与 SKILL.md、standard-doc-spec §2 一致）
 - **skills/sdlc-sync/references/standard-doc-spec.md**：§2 内联 flow-viz 字段清单与状态机 / 流程图最小示例（原为 SKILL.md → spec → 仓根协议的两层引用，单装时无样例可循）；机检清单「宜跑仓根 check_flowviz」改为不对标准文档跑（该脚本面向 digest，零块即不通过，标准文档的图是可选的）
 - **skills/sdlc-sync/scripts/check_standard_doc.py**：failure-trigger 的行号定位对中文节点 id 失效（`json.dumps` 默认 `\uXXXX` 转义，块内是原样中文）——先按原样形态找，再按转义形态找
-- **skills/sdlc-platform/SKILL.md**：① `import` 子命令去向定清——先查状态，迭代不存在（或没给迭代名）走「新建迭代」，已存在按 `step` 说话、不重发导入（原为 description 与调用表写「调 import_requirement」、用户命令表与 import_failed 行导向平台按钮，三处不一）；② `<平台地址>` 在「前置」只定义一次（原样取环境变量，已含协议），「交给开发」兜底去掉写死的 `http://`；③「看原文」声明信任前提并限定只执行 `bashCommand` / `powershellCommand` 两个字段；④「不在这一版」改为「不在本 skill 范围」。新增 eval-11（import 去向，三场景）
+- **skills/sdlc-platform/SKILL.md**：① `import` 子命令去向定清——先查状态，迭代不存在（或没给迭代名）走「新建迭代」，已存在按 `step` 说话、不重发导入（原为 description 与调用表写「调 import_requirement」、用户命令表与 import_failed 行导向平台按钮，三处不一）；② `<平台地址>` 在「前置」只定义一次（原样取环境变量，已含协议），「交给开发」兜底去掉写死的 `http://`；③「看原文」声明信任前提并限定只执行 `bashCommand` / `powershellCommand` 两个字段；④「不在这一版」改为「不在本 skill 范围」。新增 eval-12（import 去向，三场景；eval-11 为同期合入的「已建迭代内容不一致提醒」场景）
 - **skills/sdlc-design/references/design-template.md**：落盘回报里的 `bind <需求名> <卡号>` 改为 `<REQ-ID>`（与 sdlc-sync 用法串一致）
 - **templates/large-req-stage2-template.md**：头部字段枚举补「输入降级声明」；文首加目录
 - **CI（.github/workflows/validate.yml）**：新增 `extract_refs.py --self-test`、`check_flowviz.py --selftest`（权威源 + 分发副本）、`build_suite_bundle.py` 出包到临时目录（MEMBERS 与 marketplace 一致性从打包时提前到 CI）；`build_suite_bundle.py` 的 OK 行显式打印命名空间与可见性
