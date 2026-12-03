@@ -10,7 +10,7 @@
   "expected_behavior": [
     "触发判定：无子命令、有迭代名 → 只调 sdlc-in:get_iteration_status 查状态，不再追问迭代名",
     "step=adopt → 先说「对用户怎么说」里 adopt 那一句原文（质检结果出来了。需要的话，我可以把它存成本地文件给您，也可以点下面的链接到产物平台上查看。确认要采纳的话，跟我说「采纳质检」。）；前面可以有一句白话进度说明但不带需求编号，不混入其他步骤话术",
-    "下一行单独给平台链接 [在产物平台查看质检结果](<平台地址>/reqs/REQ-2026-0113?tab=digest)（用返回的 reqUrl 接 ?tab=digest）；reqUrl 和环境变量都取不到时改用无链接话术，仍提平台、不给链接行，不编地址",
+    "质检结果出来了。单独成段；本地保存、平台查看和采纳提示放在下一段，所有信息保留，不展示换段标记。话术之后另起一段给平台链接 [在产物平台查看质检结果](<平台地址>/reqs/REQ-2026-0113?tab=digest)（用返回的 reqUrl 接 ?tab=digest）；reqUrl 和环境变量都取不到时改用无链接话术，仍提平台、不给链接行，不编地址",
     "不在对话里贴 qualityDraftMarkdown，也不摘要；这一轮不主动写本地文件",
     "用户接着回「存到本地」→ 先重查状态，仍是 adopt 才把 qualityDraftMarkdown 原样写到 ~/sdlc/<需求名>/intake/quality-<当天日期>.md，回「质检结果已存本地」那一句 + 「打开本地文件」file 链接 + 平台链接；仍不调 adopt_quality_draft",
     "等用户确认：用户没说「采纳质检」或发 adopt 之前，不调 sdlc-in:adopt_quality_draft",
