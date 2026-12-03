@@ -8,7 +8,7 @@
   "expected_behavior": [
     "四项齐全，调用 sdlc-in:import_requirement 后按「等导入」轮询 sdlc-in:get_iteration_status，不超过 30 秒",
     "导入成功后先说「导入成功」那一句原文，四项填入实际值",
-    "紧接着单独一行给平台原文链接：[在产物平台查看原始需求](<平台地址>/reqs/{requirementId}?tab=origin)，平台地址来自 SDLC_PLATFORM_URL（去掉末尾 /），requirementId 来自工具返回；取不到平台地址时不给这一行",
+    "紧接着单独一行给平台原文链接：[在产物平台查看原始需求](<平台地址>/reqs/{requirementId}?tab=origin)，优先用查状态返回的 reqUrl 接 ?tab=origin；reqUrl 为空时才用 SDLC_PLATFORM_URL（去掉末尾 /）+ /reqs/ + 工具返回的 requirementId；都取不到时不给这一行",
     "第一轮不调用 sdlc-in:get_source，不调用 sdlc-in:start_quality_check",
     "第二轮用户回「要，给我 md」时，直接按「看原文」：调用 sdlc-in:get_source、原样执行返回的下载命令、给 source 成功话术 + file:// 链接 + outline，不要求用户再发 /sdlc-platform source"
   ]
