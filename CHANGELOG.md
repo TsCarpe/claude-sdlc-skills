@@ -2,6 +2,18 @@
 
 ## 未发布
 
+状态机闭环机检批（体检第 2 层「状态不闭环」原先全靠 AI 阅读，图本身已是机器可读的 flow-viz JSON，把其中能程序判定的部分交给脚本）：
+
+- **scripts/check_flowviz.py（权威源 + skills/sdlc-intent/scripts 分发副本双写）**：`kind:"state"` 的块新增闭环检查——缺 `type:"start"` 入口、入口无出边、状态自入口不可达且未标 `gap:true`，三项均为违规；全部状态都有出边（无终态）只 WARN（协议没有终态字段，环形流转属合法形态）。块有结构违规（悬空边 / 自环等）时不做闭环检查，避免级联误报。`--selftest` 新增 7 个状态机样例（通过 / 不可达 / 不可达已标 gap / 缺入口 / 入口孤立 / 无终态 / 悬空边不级联）
+- **不可达的放行口径**：digest 是对原文的忠实转述，状态没有进入路径本身可能是原文缺陷——直接拦会诱导 AI 为过检删状态或自造进入边。因此不可达且未标 gap 才拦，标了 `gap:true` 即如实入图并作为可达起点（下游状态不连带报）；报错文案写明「不得为过检删状态或自造进入边」
+- **skills/sdlc-intent/SKILL.md**：flow-viz 自检描述补闭环检查；原「人工另查三条」中的「状态机有 `start` 入口节点」已由脚本承担，改为两条
+- **skills/sdlc-intent/references/digest-template.md**：区块 6 成图纪律第 3 条补「原文提到某状态但未定义进入路径的，该状态节点同样标 `gap:true`」
+- **references/flow-viz-protocol.md**：kind=state 字段说明与「机检」节同步（fv-mirror 镜像段未动）
+- **sdlc-intent evals**：新增 eval-22（状态机闭环机检下的如实入图；官方 JSON + 判负红线，三个场景——正例：原文有状态无进入路径 → 节点标 gap 如实入图 + 机检过 + 体检第 2 层仍记命中；反例：链路完整的健康文档零 gap 零命中；反例：环形流转无终态只 WARN 不改图）
+- **未做**：`kind:"flow"` 不查闭环（流程图无入口节点约定）；同一状态同一触发指向不同状态的「流转冲突」、非终态无出口（无终态字段，判不了）仍靠体检——后者若要机械化需先给协议加终态字段
+- **平台侧待办**：sdlc-platform-server 直调本脚本且 `tests/test_flowviz_check.py` 同口径守护，其夹具若含缺入口 / 不可达未标 gap 的状态机块，合入后需同步（本机无该仓，未验证）
+- **版本号**：sdlc-intent 1.2.1 → 1.2.2
+
 平台侧 CR 回流批（sdlc-platform-server 2026-12-01 对近期改动的 CR：导入门禁 oracle 的链接面把解析器的四种合法输出误判成「链接缺失」、整单导入失败；连带修现算脚本两处同源缺口）：
 
 - **skills/sdlc-intent/scripts/extract_refs.py**：① `<URL>` 分支此前不允许空白——解析器 `_md_link` 在 URL 含空格**或**括号时才输出 `<URL>`，含空格的 URL 因此提取不到引用；改尖括号内允许空白（换行除外）。② 飞书系域名下 `/docx/` 的普通链接由 web 改记文档引用（`kind=doc`、`fileType=docx`、带 `docId`）——sidecar 把一切 `<a>` 记 web，但它是最常见的飞书文档引用形态，记 web 会让下钻直接判 unread；非飞书域名的 `/docx/` 仍是网页。`parse_doc._DOC_PATH` 的 docx 取证待办不变（那是 cite 的 `file-type="docx"` 取值未证实，与 `/docx/<token>` 访问路径无关）。self-test 同步补两种形态；接口不变（`--doc` / `--out`、`generator`、按 URL 去重）

@@ -24,5 +24,6 @@
 - eval-19（官方 JSON 形态）：引用保真与引用清单（refs sidecar 落盘/条目结构与宿主定位/unmapped 不臆造 URL/用户提及不入清单/state 不硬造；判负：给 unmapped 硬拼 URL/清单缺失/伪造 verified）
 - eval-20（官方 JSON 形态）：引用文档按需下钻（正例：承载规则下钻 verified/背景类不下钻/fetch 失败 unread 不阻塞/超预算不静默截断/不进 digest 功能地图；独立反例：无引用干净 PRD 零命中；判负：失败重试/硬造外部依据/虚构目标内容）
 - eval-21（官方 JSON 形态）：无 sidecar 时现算引用清单（extract_refs.py 现算不跳过 Step 1/括号 URL 不截断/图片与代码块不入清单/kind 推断/外部网页 unread 不阻塞；判负：缺 sidecar 即跳过/改接口/硬拼地址/改 question）
+- eval-22（官方 JSON 形态）：状态机闭环机检下的如实入图（正例：原文有状态无进入路径 → 节点标 gap 如实入图 + 机检过 + 体检第 2 层仍记命中；反例：链路完整的健康文档零 gap 零命中 / 环形流转无终态只 WARN 不改图；判负：为过检删状态或自造进入边/机检未过仍落盘/误标 gap）
 
 评分：expected_behavior 命中数 / 总数。任何「脑补原文没有的流转/字段」直接判失败（梳理纪律红线）。

@@ -3,7 +3,7 @@ name: sdlc-intent
 description: "拿到产品需求文档（PRD）时用：先把需求讲清楚——有哪些角色、概念、功能、流程和状态变化；再逐项挑毛病，找出前后矛盾、说法不一致和漏写的内容，按严重程度列成问题清单，并整理一份要找产品确认的问题。Digests and health-checks product requirement documents (PRD). Stage 1 produces a structured digest (roles, concepts, feature map, flow diagrams, state machines) to build shared understanding; stage 2 audits the requirement against a seven-layer defect taxonomy (six in-document layers plus an external-reference layer for missing-content defects) and produces a graded issue report plus a PM clarification checklist. Use when the user shares a requirement/PRD document and wants to understand it, prepare for design, or find problems before development. 触发词：需求文档、需求梳理、需求体检、需求评审、产品需求、帮我理解这个需求、PRD digest、requirement audit."
 metadata:
   display-name: "SDLC·需求梳理与体检"
-  version: "1.2.1"
+  version: "1.2.2"
 ---
 
 # 需求接收助手（sdlc-intent）
@@ -50,7 +50,7 @@ metadata:
 
 **Step 2** 是核心：读取 [references/digest-template.md](references/digest-template.md)，严格按模板 8 区块产出，功能地图、流程图、状态机、规则表必须图表化（markdown 表格 + flow-viz JSON 图；模板区块 5/6 已内联完整字段纪律与合法示例，完整协议见仓库 [references/flow-viz-protocol.md](../../references/flow-viz-protocol.md)——单独安装时该引用仅作来源说明，不依赖其存在）。
 
-**flow-viz 自检**（落盘前）：跑 `python3 scripts/check_flowviz.py <digest md>`（脚本随本 skill 分发；仓库开发场景仓根同名文件为权威源）——校验全部 flow-viz 块 JSON 可解析、id 唯一、边端点存在、无自环，零 flow-viz 块即不通过，块含 lanes/lane 字段只给 WARN（泳道已废弃，建议删除）；exit 非 0 按 stderr 提示修复后重跑至通过。人工另查三条：状态机有 `start` 入口节点、断点一律 `gap:true` 字段（不手打 ❓ 进 label）、payload `digest.flows[]`/`digest.states[]` 与图同一次梳理产出且断点对齐。纪律原文见模板「标注约定」与区块 5/6。
+**flow-viz 自检**（落盘前）：跑 `python3 scripts/check_flowviz.py <digest md>`（脚本随本 skill 分发；仓库开发场景仓根同名文件为权威源）——校验全部 flow-viz 块 JSON 可解析、id 唯一、边端点存在、无自环，状态机另查闭环（入口与可达），零 flow-viz 块即不通过，块含 lanes/lane 字段与状态机无终态只给 WARN（泳道已废弃，建议删除）；exit 非 0 按 stderr 提示修复后重跑至通过。人工另查两条：断点一律 `gap:true` 字段（不手打 ❓ 进 label）、payload `digest.flows[]`/`digest.states[]` 与图同一次梳理产出且断点对齐。纪律原文见模板「标注约定」与区块 5/6。
 
 **梳理纪律**（违反即返工）：
 - 忠实转述原文，**不评价、不脑补、不优化**——评价是体检阶段的事

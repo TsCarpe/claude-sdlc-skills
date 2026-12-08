@@ -3,6 +3,9 @@
 
 校验 markdown 产物中全部 ```flow-viz 代码块：JSON 可解析、kind 合法、nodes 非空、
 id 全图唯一、边 from/to 指向已声明节点、无自环。泳道已废弃：块含 lanes/lane 字段仅 WARN 提示删除（渲染端一律普通流程图平铺）。
+kind=state 的块另查闭环：有 `type:"start"` 入口且入口有出边、全部状态自入口可达——不可达且
+未标 gap:true 为违规（原文未定义进入路径的状态标 gap 如实入图，不拦）；全部状态都有出边即无终态
+（仅 WARN——协议没有终态字段，环形流转属合法形态）。
 只验协议本身（图结构与字段形态），不验语义出处——出处与 payload 投影对齐由
 digest 梳理纪律与平台 dangling 校验承担。
 
@@ -23,6 +26,45 @@ from pathlib import Path
 FLOW_RE = re.compile(r"```flow-viz[ \t]*\n(.*?)```", re.DOTALL)
 
 
+def _check_state_graph(block_no: str, nodes: list, edges: list,
+                       problems: list[str], warns: list[str]) -> None:
+    """kind=state 状态机闭环（仅在块无结构违规时调用，边端点均有效）。
+
+    违规：缺 start 入口 / 入口无出边 / 有自入口不可达且未标 gap 的状态；观察：无终态。
+    digest 是对原文的忠实转述——状态无进入路径本身可能是原文缺陷，标 gap:true 即如实入图
+    （渲染 ❓），并作为可达性起点，其下游状态不再连带报不可达。
+    """
+    label = {n["id"]: (n.get("label") or n["id"]) for n in nodes}
+    starts = [n["id"] for n in nodes if n.get("type") == "start"]
+    gaps = {n["id"] for n in nodes if n.get("gap")}
+    out: dict[str, set[str]] = {}
+    for e in edges:
+        out.setdefault(e.get("from"), set()).add(e.get("to"))
+    if not starts:
+        problems.append(f"{block_no}：状态机缺 `type:\"start\"` 入口节点——从入口起笔，不得从中间态起笔")
+        return
+    for s in starts:
+        if not out.get(s):
+            problems.append(f"{block_no}：入口节点 {s!r} 没有出边——入口须指向首状态")
+    roots = set(starts) | gaps
+    reach = set(roots)
+    frontier = list(roots)
+    while frontier:
+        for nxt in out.get(frontier.pop(), ()):
+            if nxt not in reach:
+                reach.add(nxt)
+                frontier.append(nxt)
+    lost = [f"{label[nid]}（{nid}）" for nid in label if nid not in reach]
+    states = [nid for nid in label if nid not in starts]
+    if lost:
+        problems.append(f"{block_no}：状态自入口不可达：{'、'.join(lost)}——原文有此状态但未定义"
+                        f"进入路径的，该节点标 gap:true 入图（流转边表以 ? 行双呈现，交体检记录），"
+                        f"不得为过检删状态或自造进入边")
+    elif states and all(out.get(nid) for nid in states):
+        warns.append(f"{block_no}：状态机无终态（全部状态均有出边）——确认是否漏画结束态；"
+                     f"确无终态的环形流转可忽略")
+
+
 def check_md_text(text: str, src: str) -> tuple[list[str], list[str]]:
     """返回 (违规列表, 观察列表)（违规空 = 通过；观察不阻断 exit 0）。"""
     problems: list[str] = []
@@ -35,6 +77,7 @@ def check_md_text(text: str, src: str) -> tuple[list[str], list[str]]:
         return problems, warns
     for i, m in enumerate(blocks, start=1):
         block_no = f"{src} 第 {i} 个 flow-viz 块"
+        n_problems = len(problems)
         raw = m.group(1)
         try:
             data = json.loads(raw)
@@ -89,6 +132,9 @@ def check_md_text(text: str, src: str) -> tuple[list[str], list[str]]:
             if fr == to and fr is not None:
                 problems.append(f"{block_no}：自环边 {fr!r}→{to!r}——协议不表达自环，"
                                 f"原文明说的自迁移写节点 note")
+        # 闭环检查依赖边端点有效：本块有结构违规时不做，避免级联误报
+        if kind == "state" and len(problems) == n_problems:
+            _check_state_graph(block_no, nodes, edges, problems, warns)
 
     return problems, warns
 
@@ -111,22 +157,60 @@ def _selftest() -> int:
     bad_selfloop = json.dumps({"kind": "state",
                                "nodes": [{"id": "s1", "type": "state", "label": "x"}],
                                "edges": [{"from": "s1", "to": "s1"}]}, ensure_ascii=False)
+
+    def state(nodes: list, edges: list) -> str:
+        return "```flow-viz\n" + json.dumps(
+            {"kind": "state", "nodes": nodes, "edges": edges}, ensure_ascii=False) + "\n```"
+
+    st = lambda i, label, **kw: {"id": i, "type": "state", "label": label, **kw}  # noqa: E731
+    start = {"id": "s0", "type": "start"}
     cases = [
         ("ok", f"```flow-viz\n{ok}\n```", "clean"),
         ("lanes-deprecated", f"```flow-viz\n{lanes_deprecated}\n```", "warn"),
         ("bad-json", f"```flow-viz\n{bad_json}\n```", "fail"),
         ("dangling", f"```flow-viz\n{bad_dangling}\n```", "fail"),
         ("selfloop", f"```flow-viz\n{bad_selfloop}\n```", "fail"),
+        # 状态机闭环：分支 + 终态 + gap 终态 → 通过
+        ("state-ok", state([start, st("s1", "待审核"), st("s2", "已通过"), st("s3", "已驳回"),
+                            st("sT", "超时态未定义", gap=True)],
+                           [{"from": "s0", "to": "s1"}, {"from": "s1", "to": "s2", "label": "通过"},
+                            {"from": "s1", "to": "s3", "label": "驳回"},
+                            {"from": "s1", "to": "sT", "label": "超时"}]), "clean"),
+        # 不可达且未标 gap：s4 无进入路径（其下游 s5 连带不可达）
+        ("state-unreachable", state([start, st("s1", "待审核"), st("s2", "已通过"),
+                                     st("s4", "已撤回"), st("s5", "已归档")],
+                                    [{"from": "s0", "to": "s1"}, {"from": "s1", "to": "s2"},
+                                     {"from": "s4", "to": "s5"}]), "fail"),
+        # 不可达但如实标 gap（原文未定义进入路径）：合法，下游 s5 不连带
+        ("state-unreachable-gap", state([start, st("s1", "待审核"), st("s2", "已通过"),
+                                         st("s4", "已撤回", gap=True), st("s5", "已归档")],
+                                        [{"from": "s0", "to": "s1"}, {"from": "s1", "to": "s2"},
+                                         {"from": "s4", "to": "s5"}]), "clean"),
+        ("state-no-start", state([st("s1", "待审核"), st("s2", "已通过")],
+                                 [{"from": "s1", "to": "s2"}]), "fail"),
+        ("state-start-isolated", state([start, st("s1", "待审核")], []), "fail"),
+        # 环形流转、无终态：合法形态，只观察
+        ("state-no-terminal", state([start, st("s1", "启用"), st("s2", "停用")],
+                                    [{"from": "s0", "to": "s1"}, {"from": "s1", "to": "s2", "label": "停用"},
+                                     {"from": "s2", "to": "s1", "label": "启用"}]), "warn"),
+        # 结构违规时不做闭环检查：悬空边只报悬空，不级联报不可达（第 4 元 = 不得出现的提示片段）
+        ("state-dangling-no-cascade", state([start, st("s1", "待审核")],
+                                            [{"from": "s0", "to": "s1"}, {"from": "s1", "to": "ghost"}]),
+         "fail", "不可达"),
     ]
     # 泳道已废弃：带 lanes 的块 → WARN 不 FAIL（存量文档重跑机检不炸）
     cases += [
         ("no-block", "正文无图（mermaid 退化形态）\n```mermaid\nflowchart TD\n  A-->B\n```\n", "fail"),
     ]
     failed = 0
-    for name, text, want in cases:
+    for case in cases:
+        name, text, want = case[:3]
+        absent = case[3] if len(case) > 3 else None
         problems, warns = check_md_text(text, "selftest")
         got = "fail" if problems else ("warn" if warns else "clean")
         status = "PASS" if got == want else "FAIL"
+        if absent and any(absent in p for p in problems):
+            status = "FAIL"
         if status == "FAIL":
             failed += 1
         print(f"selftest {name}: {status} (want={want}, got={got})")
