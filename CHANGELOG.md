@@ -24,7 +24,8 @@ CR 修复批（对 11-17 以来的改动做双路 CR：业务连续性 / 数据�
 - **templates/large-req-stage2-template.md**：头部字段枚举补「输入降级声明」；文首加目录
 - **CI（.github/workflows/validate.yml）**：新增 `extract_refs.py --self-test`、`check_flowviz.py --selftest`（权威源 + 分发副本）、`build_suite_bundle.py` 出包到临时目录（MEMBERS 与 marketplace 一致性从打包时提前到 CI）；`build_suite_bundle.py` 的 OK 行显式打印命名空间与可见性
 - **仅登记不修**：提交 `71d1915` 的提交信息只有一个「+」（已推送，改写需 force push）；`scripts/build_suite_bundle.py` 写死的 SkillHub API group 与 `--visibility` 缺省 `PUBLIC` 待定
-- **版本号**：sdlc-intent 1.1.0 → 1.2.0；sdlc-sync 1.1.2 → 1.2.0；sdlc-platform 1.2.0 → 1.2.1；sdlc-design 1.2.0 → 1.2.1
+- **skills/sdlc-platform/SKILL.md**（1.2.1 → 1.3.0）：`adopt` 步不再把整篇质检草稿贴进对话——改为给平台质检结果链接（`?tab=digest`）并提示可存成本地文件；用户要文件时重查状态后原样写到 `~/sdlc/<需求名>/intake/quality-<日期>.md` 并给 file 链接；删「adopt 文后」话术，新增「质检结果已存本地」。`publish` 步同样改造（`?tab=std`，`standard-draft-<日期>.md`），两步合并为「草稿存到本地」一节；话术顺序改为先提本地文件、再给平台链接，补无平台地址时的话术（仍提平台、不给链接）；进度说明句不带需求编号。平台链接改为优先用查状态返回的 `reqUrl`（后端按 `SDLC_WEB_ORIGIN` 拼），环境变量 `SDLC_PLATFORM_URL` 降为兜底——用户本机不配环境变量也有链接。eval-1 / eval-11 / evals 索引同步，新增 eval-13
+- **版本号**：sdlc-intent 1.1.0 → 1.2.0；sdlc-sync 1.1.2 → 1.2.0；sdlc-platform 1.2.0 → 1.2.1 → 1.3.0；sdlc-design 1.2.0 → 1.2.1
 - **冒烟**（三个全新上下文子代理，不喂评估文件，主会话判卷）：sdlc-sync 三轮全中（env 来源不写仓库级文件 / 用户要把本机地址配进仓库时不擅自写入 / bind 缺省地址不落盘且卡级凭据保留）；sdlc-platform 四条中三条全中（import 无迭代名 / import 已存在迭代 / handoff 兜底链接不补 `http://`），第三条只验证到路由——夹具来源用了示例域名、被「还是示例」规则拦截，未走到调导入；sdlc-intent 平台现算路径全中（现算不跳过 Step 1 / 承载规则的飞书文档下钻 verified / 不承载规则的网页记 unread）。冒烟后补两处措辞未复跑：bind 写入本机地址「照常写入并提示」；平台会话 unread 仅「承载规则而读不到的」才按第 6/7 层记录
 - **冒烟暴露的既有缺口（未修）**：sdlc-platform `handoff` 在工具未返回 `copyForDeveloper` 时要求「按同一模板现拼」，但 skill 内没有该四节模板正文
 
