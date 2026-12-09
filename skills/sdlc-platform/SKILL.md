@@ -3,7 +3,7 @@ name: sdlc-platform
 description: "在产物平台上，把原始需求变成标准需求文档。新建并导入原文、开始质检、采纳质检草稿、逐题澄清、合成并发布标准文档、导出定稿、交给开发。平台是定稿出处。不自己写标准文档，不替用户采纳、答题或发布。用法：/sdlc-platform new|status|source|import|quality|adopt|clarify|synthesize|publish|export|handoff [迭代名]。不带子命令时先介绍平台、按步骤列出命令，建议从第 1 步开始。也响应：导入需求、开始质检、采纳质检、澄清这题、生成标准文档、发布标准文档、导出定稿、交给开发、查状态、到哪了、看原文、查看原始需求。"
 metadata:
   display-name: "SDLC·生成标准需求文档"
-  version: "1.4.4"
+  version: "1.4.5"
 ---
 
 # 原始需求转标准文档（sdlc-platform）
@@ -177,8 +177,15 @@ metadata:
 
 | 步 | 草稿字段 | 平台链接 | 本地文件 | 先说 | 存好后说 |
 |---|---|---|---|---|---|
-| `adopt` | `qualityDraftMarkdown` | `[在产物平台查看质检结果](<需求页>?tab=digest)` | `~/sdlc/{requirementName}/intake/quality-{YYYYMMDD}.md` | adopt | 质检结果已存本地 |
-| `publish` | `standardDraftMarkdown` | `[在产物平台查看标准文档草稿](<需求页>?tab=std)` | `~/sdlc/{requirementName}/intake/standard-draft-{YYYYMMDD}.md` | publish | 标准文档草稿已存本地 |
+| `adopt` | `qualityDraftMarkdown` | 质检链接（形态见表下） | `~/sdlc/{requirementName}/intake/quality-{YYYYMMDD}.md` | adopt | 质检结果已存本地 |
+| `publish` | `standardDraftMarkdown` | 草稿链接（形态见表下） | `~/sdlc/{requirementName}/intake/standard-draft-{YYYYMMDD}.md` | publish | 标准文档草稿已存本地 |
+
+平台链接单独一行给出（`<需求页>` 是占位符，取法见「前置」）：质检链接用第一行，草稿链接用第二行。
+
+```
+[在产物平台查看质检结果](<需求页>?tab=digest)
+[在产物平台查看标准文档草稿](<需求页>?tab=std)
+```
 
 **到这一步时**：先给「先说」话术，保留分段，再单独给平台链接。顺序固定：先提本地文件，再提平台。取得到 `<需求页>` 就一定给链接，不要只说「到产物平台上查看」。取不到时，改用「先说（无链接）」话术：仍然提平台，只是不给链接行。这一轮不主动写文件。
 
