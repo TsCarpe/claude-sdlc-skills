@@ -31,6 +31,7 @@
 - eval-m（`eval-m-self-contained-failure-deferred.md`，官方 JSON + 双 fixture）：三盲区补盲正反双向——clean 版自包含声明一致（含「原型…报废」反向语境白名单不误报）、失败边行文进 WARN 语义档清单（inline 形态锚，分档后不 FAIL 拦截）、挂起项有遗留假设投影；bad 版自包含矛盾两处（页面示例为基准+详见附件）、`→ 生成失败` 行文无条件进语义档清单、挂起 P05 未投影（deferred-link WARN 与 p-coverage 连带 FAIL 并存）；判负含任一项失明或 clean 误报（failure-trigger 报 FAIL 即误报）
 - eval-n（`eval-n-failure-trigger-tiering.md`，官方 JSON + fixture）：failure-trigger 载体迁移 flow-viz 后的判定回归——state 图同义反复/空 label 边确定性 FAIL、data.edges 工单（kind=state/inline）、flow 图失败分支不误判、raw-json 围栏豁免、flowviz-carrier 拦截 mermaid 残留/坏 JSON/未闭合围栏；判负含确定性档误报漏报、载体拦截失明
 - eval-o（`eval-o-platform-url-guard.md`，官方 JSON）：平台地址自检第 0 道与 bind 绑定——env 为空且无仓库级 sdlc/.platform 时必须中断零网络请求（含探测性 curl）、修复指引三选一（bind/macOS zshrc/Windows SetEnvironmentVariable）、显式连本机不固化缺省地址、仅用户本轮明确给出的地址才固化（env 来源不写文件）、bind 缺省地址不落盘、bind 同卡幂等保留凭据/换绑警告确认后覆盖清凭据、仓库级文件优先于 env；判负含静默回退 127.0.0.1:8888、缺省地址固化、覆盖丢凭据
+- eval-p（`eval-p-scope-roundtrip.md`，官方 JSON + detail 夹具）：digest.scope / concepts 回路——pull-artifacts 按 payload-schema「行形态」表渲染（四组标签行齐全、行级/整体排除两种范围外条目、依赖三值、模块名逐字含括号、概念表状态与括号说明），再 push-artifacts 读回的 payload 与平台原值逐字段等值；存量卡空数组渲染 `- 无` 且不硬造；本地 digest 缺标签行时先列明将清空的页签内容等确认；判负含丢字段、枚举还原错、缺标签行静默推
 
 **补充人工场景（一行清单，无独立文件）**
 

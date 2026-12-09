@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""check_flowviz.py — flow-viz 图协议机检（references/flow-viz-protocol.md 的机械面）
+"""check_flowviz.py — digest 机检：flow-viz 图协议 + 区块 1/3 结构化行
+
+（references/flow-viz-protocol.md 与 sdlc-intent digest-template.md 区块 1/3 的机械面）
 
 校验 markdown 产物中全部 ```flow-viz 代码块：JSON 可解析、kind 合法、nodes 非空、
 id 全图唯一、边 from/to 指向已声明节点、无自环。泳道已废弃：块含 lanes/lane 字段仅 WARN 提示删除（渲染端一律普通流程图平铺）。
@@ -9,12 +11,20 @@ kind=state 的块另查闭环：有 `type:"start"` 入口且入口有出边、�
 只验协议本身（图结构与字段形态），不验语义出处——出处与 payload 投影对齐由
 digest 梳理纪律与平台 dangling 校验承担。
 
+digest 产物（含「## 1. 概述」标题）另查结构化行——payload `digest.scope` / `digest.concepts[]`
+固定形态的来源，sdlc-sync 的 pull-artifacts 渲染与 push-artifacts 读回都依赖它（格式走样回路即断）：
+区块 1「目标 / 主线 / 范围外 / 外部依赖」四个标签行齐全、有序、独占一行，条目形态与枚举合法；
+主线模块名与功能点地图「页面/模块」列逐字一致且只属一条主线；范围外行级条目与地图中带
+「（范围外）」标记的行双向对上；区块 3 概念表四列、状态列取值合法。
+不含「## 1. 概述」标题的产物（标准文档等）不查结构化行。
+
 权威源是仓根 scripts/check_flowviz.py（平台流水线直调路径），本文件是随
 sdlc-intent skill 分发的副本——修改必须双写两份，先改权威源再同步本副本。
 
 退出码：0 = 全部通过；1 = 有违规（stderr 逐条给块位置与修复建议）。
 用法：
   check_flowviz.py <md 文件>...          # 一个或多个产物 markdown
+  check_flowviz.py --rows-only <md>...   # 只查 digest 结构化行，不查 flow-viz 块
   check_flowviz.py --selftest            # 内置自测（合法/非法样例）
 """
 import argparse
@@ -24,6 +34,246 @@ import sys
 from pathlib import Path
 
 FLOW_RE = re.compile(r"```flow-viz[ \t]*\n(.*?)```", re.DOTALL)
+
+# ---------- digest 区块 1 / 区块 3 结构化行（digest-template.md 区块 1/3 的机械面） ----------
+LABELS = ("目标", "主线", "范围外", "外部依赖")
+SEC1_RE = re.compile(r"^##[ \t]*1[.、．][ \t]*概述[ \t]*$", re.M)   # 标题恰为「概述」才查结构化行
+LABEL_RE = re.compile(r"^\*\*(目标|主线|范围外|外部依赖)\*\*[ \t]*：(.*)$")
+ITEM_RE = re.compile(r"^- (\S.*)$")
+SRC_RE = re.compile(r"（出处：([^（）]+)）$")        # 条目尾部的出处，取最后一次出现
+TRACK_RE = re.compile(r"^(\S.*?)（(主线|配套改动)）：(\S.*)$")
+DEP_RE = re.compile(r"^(\S.*?)（(口径完整|口径不全|原文未定义)）：(\S.*)$")
+CONCEPT_STATUS = ("✅已定义", "⚠️已定义未使用", "🤔被引用未定义")
+OOS_MARK = "（范围外）"                              # 功能点地图功能列的范围外行标记
+
+
+def _section(text: str, num: str, title: str):
+    """取「## <num>. <title…>」标题到下一个二级标题之间的正文；找不到返回 None。"""
+    m = re.search(rf"^##[ \t]*{num}[.、．][ \t]*{title}[^\n]*$", text, re.M)
+    if not m:
+        return None
+    rest = text[m.end():]
+    nxt = re.search(r"^##[ \t]", rest, re.M)
+    return rest[:nxt.start()] if nxt else rest
+
+
+def _cells(line: str) -> list:
+    line = line.strip()
+    if line.startswith("|"):
+        line = line[1:]
+    if line.endswith("|") and not line.endswith("\\|"):
+        line = line[:-1]
+    return [c.replace("\\|", "|").strip() for c in re.split(r"(?<!\\)\|", line)]
+
+
+def _first_table(sec):
+    """区块内第一张 markdown 表 → (表头单元格, 各行单元格)；无表返回 None。"""
+    if sec is None:
+        return None
+    lines = sec.split("\n")
+    for i, l in enumerate(lines):
+        if (l.lstrip().startswith("|") and i + 1 < len(lines)
+                and re.match(r"^\s*\|[\s:|\-]+\|\s*$", lines[i + 1])):
+            rows = []
+            for r in lines[i + 2:]:
+                if not r.lstrip().startswith("|"):
+                    break
+                rows.append(_cells(r))
+            return _cells(l), rows
+    return None
+
+
+def _feature_map(sec):
+    """区块 4 功能点地图 → [(页面/模块, 功能列原文, 是否标范围外)]；表或列缺失返回 None。"""
+    t = _first_table(sec)
+    if not t:
+        return None
+    header, rows = t
+
+    def col(*names):
+        return next((i for i, h in enumerate(header) if any(n in h for n in names)), None)
+
+    mi, fi = col("页面/模块"), col("功能")
+    if mi is None or fi is None:
+        return None
+    out = []
+    for r in rows:
+        if len(r) <= max(mi, fi):
+            continue
+        func = r[fi].strip()
+        out.append((re.sub(r"^\s*⭐\s*", "", r[mi]).strip(),
+                    func.replace(OOS_MARK, "").strip(), OOS_MARK in func))
+    return out
+
+
+def _split_src(item: str, where: str, problems: list) -> str:
+    """剥掉条目尾部的「（出处：<出处>）」，返回其前正文；缺出处记违规并返回空串。"""
+    m = SRC_RE.search(item)
+    if not m or not m.group(1).strip():
+        problems.append(f"{where}缺出处——条目以「（出处：<出处>）」结尾")
+        return ""
+    return item[:m.start()].strip()
+
+
+def _check_scope_lines(sec1: str, text: str, src: str, problems: list, warns: list) -> None:
+    """区块 1 四组标签行：齐全/有序/独占一行，条目形态与枚举合法，并与功能点地图对齐。"""
+    where = f"{src} 区块 1"
+    fmap = _feature_map(_section(text, "4", "功能点地图"))
+    if fmap is None:
+        warns.append(f"{src}：未找到功能点地图表——主线模块名 / 范围外行级条目与地图的一致性未检")
+
+    groups: dict[str, list[str]] = {}
+    seen: list[str] = []
+    mode = None
+    for raw in sec1.split("\n"):
+        m = LABEL_RE.match(raw.strip())
+        if m:
+            name, tail = m.group(1), m.group(2).strip()
+            if tail:
+                problems.append(f"{where}「{name}」标签行后直接写了内容——标签行独占一行，条目另起「- 」行，"
+                                f"不得与条目或散文合并")
+            if name in seen:
+                problems.append(f"{where}「{name}」标签行重复")
+                mode = None
+                continue
+            seen.append(name)
+            mode = name
+            groups[name] = []
+            continue
+        if mode is None:
+            continue
+        s = raw.strip()
+        if not s:
+            continue
+        m = ITEM_RE.match(s)
+        if m:
+            groups[mode].append(m.group(1).strip())
+        else:
+            problems.append(f"{where}「{mode}」下出现非条目行「{s[:24]}」——一条一项、项内不换行，"
+                            f"每条以「- 」起行")
+    if seen != [n for n in LABELS if n in seen]:
+        problems.append(f"{where}：标签行顺序须为 目标 → 主线 → 范围外 → 外部依赖")
+    for n in LABELS:
+        if n not in seen:
+            problems.append(f"{where}：缺「{n}」标签行——四个标签行不得省略，无内容写 `- 无`")
+
+    def items(name: str) -> list:
+        its = groups.get(name)   # 标签行缺失已单独报「缺标签行」，这里不再连带报「无条目」
+        if its is None:
+            return []
+        if not its:
+            problems.append(f"{where}「{name}」标签行下无条目——无内容写 `- 无`")
+        elif len(its) > 1 and "无" in its:
+            problems.append(f"{where}「{name}」把「无」和其他条目混写——有内容逐条列，无内容只写 `- 无`")
+        return [] if its == ["无"] else its
+
+    for i, it in enumerate(items("目标"), 1):
+        w = f"{where}「目标」第 {i} 条"
+        if not _split_src(it, w, problems):
+            if SRC_RE.search(it):
+                problems.append(f"{w}：目标为空——写 `- <目标一句话>（出处：<出处>）`")
+
+    tracked: dict[str, str] = {}   # 模块 → 所属主线名
+    for i, it in enumerate(items("主线"), 1):
+        w = f"{where}「主线」第 {i} 条"
+        m = TRACK_RE.match(it)
+        if not m or not m.group(1).strip() or not m.group(3).strip():
+            problems.append(f"{w}形态不符「{it[:24]}」——写 `- <主线名>（主线 / 配套改动）：<模块A>、<模块B>`，"
+                            f"模块名照抄功能点地图「页面/模块」列")
+            continue
+        for mod in (x.strip() for x in m.group(3).split("、")):
+            if not mod:
+                problems.append(f"{w}存在空模块名——模块名用「、」分隔，首尾不留分隔符")
+            elif fmap is not None and mod not in {r[0] for r in fmap}:
+                problems.append(f"{w}模块名「{mod}」在功能点地图「页面/模块」列找不到——逐字照抄地图"
+                                f"（不带 ⭐），不改写、不加前缀")
+            elif mod in tracked:
+                problems.append(f"{w}模块「{mod}」已属主线「{tracked[mod]}」——一个页面/模块只属一条主线")
+            tracked.setdefault(mod, m.group(1).strip())
+    if fmap is not None:
+        lost = sorted({r[0] for r in fmap if not r[2] and r[0] not in tracked})
+        if lost:
+            warns.append(f"{where}：模块未归入任何主线（页签将落「其他」组）：{'、'.join(lost)}")
+
+    registered: set = set()
+    for i, it in enumerate(items("范围外"), 1):
+        w = f"{where}「范围外」第 {i} 条"
+        body = _split_src(it, w, problems)
+        if not body:
+            continue
+        if "｜" not in body:
+            # 整体排除：不对应功能点行（整端 / 整系统 / 整类需求），不进功能点地图
+            name, sep, reason = body.partition("：")
+            if not sep or not name.strip() or not reason.strip():
+                problems.append(f"{w}形态不符——整体排除写 `- <排除对象>：<原因>（出处：<出处>）`，"
+                                f"对应功能点行的写 `- <页面/模块名>｜<功能列原文>：<原因>（出处：<出处>）`")
+            continue
+        name, _, rest = (x.strip() for x in body.partition("｜"))
+        if fmap is None:
+            if "：" not in rest:
+                problems.append(f"{w}「｜」后须接「<功能列原文>：<原因>」")
+            continue
+        # 功能列原文逐字照抄、可含冒号：按地图行原文做前缀匹配定位，不按冒号切分
+        hit = None
+        for mod, func, oos in fmap:
+            if mod == name and func and rest.startswith(func + "：") and (hit is None or len(func) > len(hit[1])):
+                hit = (mod, func, oos)
+        if hit is None:
+            problems.append(f"{w}对不上功能点地图——「｜」前为该行页面/模块名，「｜」后为地图中带"
+                            f"「{OOS_MARK}」标记行的功能列原文（不含标记），再接「：原因」")
+            continue
+        if not hit[2]:
+            problems.append(f"{w}把范围内的功能「{hit[1]}」写成范围外——范围外只登记地图中带"
+                            f"「{OOS_MARK}」标记的行，范围内的行不得并入")
+            continue
+        registered.add(hit[:2])
+        if not rest[len(hit[1]) + 1:].strip():
+            problems.append(f"{w}缺原因——功能列原文后接「：<原因>」")
+    if fmap is not None:
+        for mod, func, oos in fmap:
+            if oos and (mod, func) not in registered:
+                problems.append(f"{where}「范围外」：功能点地图中带「{OOS_MARK}」标记的行「{mod}｜{func}」未登记")
+
+    for i, it in enumerate(items("外部依赖"), 1):
+        w = f"{where}「外部依赖」第 {i} 条"
+        m = DEP_RE.match(it)
+        note = _split_src(m.group(3), w, problems) if m and m.group(1).strip() else ""
+        if not note:
+            problems.append(f"{w}形态不符——写 `- <依赖名>（口径完整 / 口径不全 / 原文未定义）：<说明>"
+                            f"（出处：<出处>）`")
+
+
+def _check_concepts(text: str, src: str, problems: list) -> None:
+    """区块 3 核心概念表：四列、状态列取值合法（补充说明只能写在状态列括号里）。"""
+    t = _first_table(_section(text, "3", "核心概念"))
+    if not t:
+        return
+    header, rows = t
+    if len(header) != 4 or "术语" not in header[0] or "状态" not in header[3]:
+        problems.append(f"{src} 区块 3：核心概念表须恰为四列「术语 | 释义 | 出处 | 状态」——"
+                        f"补充说明写状态列括号里，不另起列")
+        return
+    for i, r in enumerate(rows, 1):
+        if len(r) != 4:
+            problems.append(f"{src} 区块 3 第 {i} 行不是四列——补充说明写状态列括号里，不另起列")
+            continue
+        st = r[3]
+        tok = next((s for s in CONCEPT_STATUS if st.startswith(s)), None)
+        rest = st[len(tok):].strip() if tok else st
+        if not tok or (rest and not (rest.startswith("（") and rest.endswith("）"))):
+            problems.append(f"{src} 区块 3 第 {i} 行状态列「{st}」不合法——只能是 ✅已定义 / "
+                            f"⚠️已定义未使用 / 🤔被引用未定义 三者之一，补充说明写紧随其后的括号里")
+
+
+def _check_digest_rows(text: str, src: str, problems: list, warns: list, rows_only: bool = False) -> None:
+    """digest 产物（含「## 1. 概述」）才查区块 1 / 区块 3 结构化行；其他产物不查。"""
+    sec1 = _section(text, "1", "概述")
+    if sec1 is None or not SEC1_RE.search(text):   # 「## 1. 概述与边界」等标准文档标题不算 digest
+        if rows_only:
+            problems.append(f"{src}：未找到「## 1. 概述」标题——--rows-only 只用于 digest 产物")
+        return
+    _check_scope_lines(sec1, text, src, problems, warns)
+    _check_concepts(text, src, problems)
 
 
 def _check_state_graph(block_no: str, nodes: list, edges: list,
@@ -65,10 +315,13 @@ def _check_state_graph(block_no: str, nodes: list, edges: list,
                      f"确无终态的环形流转可忽略")
 
 
-def check_md_text(text: str, src: str) -> tuple[list[str], list[str]]:
+def check_md_text(text: str, src: str, rows_only: bool = False) -> tuple[list[str], list[str]]:
     """返回 (违规列表, 观察列表)（违规空 = 通过；观察不阻断 exit 0）。"""
     problems: list[str] = []
     warns: list[str] = []
+    _check_digest_rows(text, src, problems, warns, rows_only)
+    if rows_only:
+        return problems, warns
     blocks = list(FLOW_RE.finditer(text))
     if text.strip() and not blocks:
         # 调用面是 digest 产物（§5/§6 必有图）：0 块 = 图载体退化（如画成 mermaid），必须打回
@@ -202,18 +455,95 @@ def _selftest() -> int:
     cases += [
         ("no-block", "正文无图（mermaid 退化形态）\n```mermaid\nflowchart TD\n  A-->B\n```\n", "fail"),
     ]
+
+    # 区块 1 / 区块 3 结构化行：digest 骨架 + 一张合法图 + 可替换的四组条目 / 地图 / 概念表
+    map_rows = [
+        "| 管理员 | ⭐ 评选活动管理（列表） | 创建活动 | ✅有详述 | 详述1 |",
+        "| 参评人 | 作品提交 | 上传作品 | ✅有详述 | 详述2 |",
+        "| 参评人 | 作品提交 | 批量导入作品：支持 Excel（范围外） | ❌仅提及 | 附录 |",
+    ]
+    block_ok = (
+        "**目标**：\n- 参评人可在线提交作品（出处：详述1.1）\n\n"
+        "**主线**：\n- 作品评选（主线）：评选活动管理（列表）、作品提交\n\n"
+        "**范围外**：\n- 作品提交｜批量导入作品：支持 Excel：本期不做（出处：附录）\n"
+        "- 移动端：移动端作品页本期不改（出处：文末）\n\n"
+        "**外部依赖**：\n- 消息中心（口径不全）：评审结果通知经消息中心下发（出处：详述7.2）\n"
+        "- 对象存储（原文未定义）：—（出处：详述7.3）\n"
+    )
+
+    def digest(block1: str, rows=map_rows, concept="| 评选活动 | 一次完整的作品征集与评审过程 | 关键词释义 | ✅已定义 |",
+               with_block: bool = True) -> str:
+        sec3 = (f"## 3. 核心概念\n\n| 术语 | 释义 | 出处 | 状态 |\n|---|---|---|---|\n{concept}\n"
+                if concept is not None else "## 3. 核心概念\n\n原文未提及\n")
+        sec4 = ("## 4. 功能点地图\n\n| 角色 | 页面/模块 | 功能 | 覆盖状态 | 出处 |\n|---|---|---|---|---|\n"
+                + "\n".join(rows) + "\n")
+        return ("## 1. 概述\n\n**一句话**：做一次作品评选\n\n" + block1 + "\n## 2. 角色与职责\n\n"
+                + sec3 + "\n" + sec4 + "\n## 5. 业务主流程图\n\n"
+                + (f"```flow-viz\n{ok}\n```\n" if with_block else ""))
+
+    dep_group = ("**外部依赖**：\n- 消息中心（口径不全）：评审结果通知经消息中心下发（出处：详述7.2）\n"
+                 "- 对象存储（原文未定义）：—（出处：详述7.3）\n")
+    track = "- 作品评选（主线）：评选活动管理（列表）、作品提交\n"
+    oos_row = "- 作品提交｜批量导入作品：支持 Excel：本期不做（出处：附录）\n"
+    cases += [
+        # 全形态正例：行级范围外的功能原文含冒号 + 整体排除条目 + 空说明占位「—」
+        ("rows-ok", digest(block_ok), "clean"),
+        ("rows-empty-ok", digest("**目标**：\n- 无\n\n**主线**：\n- 无\n\n**范围外**：\n- 无\n\n"
+                                 "**外部依赖**：\n- 无\n", rows=[], concept=None), "clean"),
+        ("rows-concept-note-ok", digest(block_ok, concept="| 作品 | 参评人提交的参赛内容 | 关键词释义 | "
+                                   "⚠️已定义未使用（正文仅出现一次） |"), "clean"),
+        # 元组第 5 位 = 违规 / 观察文案必须含的片段（保证因预期原因判定）；第 4 位 = 不得出现在违规里的片段
+        ("rows-missing-label", digest(block_ok.replace(dep_group, "")), "fail", None, "缺「外部依赖」标签行"),
+        ("rows-empty-group-no-item", digest(block_ok.replace(dep_group, "**外部依赖**：\n")),
+         "fail", None, "无条目"),
+        ("rows-label-inline", digest(block_ok.replace("**目标**：\n", "**目标**：参评人可在线提交作品\n", 1)),
+         "fail", None, "标签行后直接写了内容"),
+        ("rows-wrapped", digest(block_ok.replace("本期不改（出处：文末）\n",
+                                                "本期不改（出处：文末）\n没加列表标记的续行散文\n")),
+         "fail", None, "非条目行"),
+        ("rows-goal-no-src", digest(block_ok.replace("（出处：详述1.1）", "")), "fail", None, "「目标」第 1 条"),
+        ("rows-track-module-mismatch", digest(block_ok.replace("、作品提交\n", "、作品提交页\n")),
+         "fail", None, "在功能点地图「页面/模块」列找不到"),
+        ("rows-track-dup-module", digest(block_ok.replace(track, track + "- 通知改动（配套改动）：作品提交\n")),
+         "fail", None, "只属一条主线"),
+        ("rows-untracked-module-warn", digest(block_ok.replace("、作品提交\n", "\n")), "warn", None, "未归入任何主线"),
+        ("rows-oos-swallow", digest(block_ok.replace("｜批量导入作品：支持 Excel：", "｜上传作品：")),
+         "fail", None, "写成范围外"),
+        ("rows-oos-unregistered", digest(block_ok, rows=map_rows + ["| 参评人 | 作品提交 | 导出作品（范围外） | ❌仅提及 | 附录 |"]),
+         "fail", None, "未登记"),
+        ("rows-oos-bad-func", digest(block_ok.replace(oos_row, "- 作品提交｜批量导作品：本期不做（出处：附录）\n")),
+         "fail", None, "对不上功能点地图"),
+        ("rows-dep-bad-status", digest(block_ok.replace("（口径不全）", "（待确认）")),
+         "fail", None, "「外部依赖」第 1 条形态不符"),
+        ("rows-concept-bad-status", digest(block_ok, concept="| 评选活动 | 一次完整的作品征集与评审过程 | 关键词释义 | "
+                                       "✅已定义 / ⚠️已定义未使用 |"), "fail", None, "状态列"),
+        # 非 digest 产物：「## 1. 概述与边界」等近似标题不触发结构化行检查
+        ("rows-not-digest", f"## 1. 概述与边界\n\n正文\n\n```flow-viz\n{ok}\n```\n", "clean"),
+    ]
     failed = 0
     for case in cases:
         name, text, want = case[:3]
         absent = case[3] if len(case) > 3 else None
+        need = case[4] if len(case) > 4 else None
         problems, warns = check_md_text(text, "selftest")
         got = "fail" if problems else ("warn" if warns else "clean")
         status = "PASS" if got == want else "FAIL"
         if absent and any(absent in p for p in problems):
             status = "FAIL"
+        if need and not any(need in msg for msg in problems + warns):
+            status = "FAIL"
         if status == "FAIL":
             failed += 1
         print(f"selftest {name}: {status} (want={want}, got={got})")
+    # --rows-only：只查结构化行——无 flow-viz 块的 digest 通过；默认模式下同一份产物因零块判负
+    p, w = check_md_text(digest(block_ok, with_block=False), "selftest", rows_only=True)
+    status = "PASS" if not p and not w else "FAIL"
+    failed += status == "FAIL"
+    print(f"selftest rows-only: {status} (want=clean, got={'fail' if p else ('warn' if w else 'clean')})")
+    p, _ = check_md_text(digest(block_ok, with_block=False), "selftest")
+    status = "PASS" if any("未找到任何 flow-viz 块" in x for x in p) else "FAIL"
+    failed += status == "FAIL"
+    print(f"selftest rows-only-still-needs-block-by-default: {status}")
     # 跨文件围栏正则一致软断言:check_standard_doc.py 内嵌同款 FV_BLOCK 定义,漂移即 FAIL。
     # 候选按部署形态探测(skill 树内 / 仓根 skills 树),均不存在(单装环境)则跳过。
     fence_def = 'FV_BLOCK = re.compile(r"```flow-viz[ \\t]*\\n(.*?)```", re.DOTALL)'
@@ -229,8 +559,10 @@ def _selftest() -> int:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="flow-viz 图协议机检")
+    ap = argparse.ArgumentParser(description="digest 机检：flow-viz 图协议 + 区块 1/3 结构化行")
     ap.add_argument("files", nargs="*", help="产物 markdown 文件")
+    ap.add_argument("--rows-only", action="store_true",
+                    help="只查 digest 区块 1/3 结构化行，不查 flow-viz 块")
     ap.add_argument("--selftest", action="store_true", help="内置自测")
     args = ap.parse_args()
     if args.selftest:
@@ -247,7 +579,7 @@ def main() -> None:
             sys.exit(f"FLOWVIZ_FAIL: 文件不存在 {f}")
         text = p.read_text(encoding="utf-8")
         total_blocks += len(FLOW_RE.findall(text))
-        block_problems, block_warns = check_md_text(text, p.name)
+        block_problems, block_warns = check_md_text(text, p.name, rows_only=args.rows_only)
         problems += block_problems
         warns += block_warns
 
@@ -255,7 +587,7 @@ def main() -> None:
     for msg in warns:
         print(f"FLOWVIZ_WARN: {msg}")
     if problems:
-        print("FLOWVIZ_FAIL: flow-viz 块未过协议机检，逐条修复后重跑：", file=sys.stderr)
+        print("FLOWVIZ_FAIL: 产物未过机检（flow-viz 块 / digest 结构化行），逐条修复后重跑：", file=sys.stderr)
         for msg in problems:
             print(f"  - {msg}", file=sys.stderr)
         sys.exit(1)

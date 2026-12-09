@@ -3,7 +3,7 @@ name: sdlc-sync
 description: "把需求、设计、用例这些文档在本地和团队平台之间同步：把平台上的需求分析、答复和定稿拉到本地，开发前把本地对齐到平台上的最终版；平台那边走不通时，也能从本地推上去。两边不一致时以平台为准。Syncs SDLC artifacts between local markdown and the authoritative web platform: submit (create the platform card), pull-artifacts, pull-dev-bundle, fallback pushes (push-artifacts / pull-answers / publish / push-cases), and bind (platform address + card reqId). Use when the user wants to 拉取产物到本地 / 同步 digest 到本地 / 拉开发包 / 推送产物到平台 / 发布标准文档 / 用例上平台. 触发词：同步平台、产物上平台、拉取产物、拉回答复、拉开发包、开发包对齐、用例登记、绑定需求卡、配平台地址、换绑、sdlc-sync. 用法：/sdlc-sync 子命令 需求名 [only:standard|design|cases|gate|intake]；bind 需求名 REQ-ID [--platform URL]"
 metadata:
   display-name: "SDLC·平台产物同步"
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # 产物同步桥（sdlc-sync）
@@ -89,6 +89,8 @@ metadata:
 
 1. `intake/digest-<日期>.md`：digest 视图（summary/roles/features/fr_points/flows/states）渲染为
    markdown（平台 md 本就是重渲染的展示物——权威在结构行，本地拿到的即平台口径）。
+   `digest.scope` 与 `digest.concepts` 按 payload-schema 的「行形态」表渲染进同一文件
+   （空数组 → 标签行下 `- 无`）。
 2. `intake/audit-<日期>.md`：audit 视图（分级计数 + items 明细含 relatedCases）。
 3. `intake/pm-checklist-<日期>.md`：澄清清单与答复（含 origin——P 系机器行 / L 系评论升级行）。
 4. `intake/standard-<拉取日YYYYMMDD>.md`：`detail.standard`（`{markdown,version,pushedAt}`，
@@ -115,7 +117,7 @@ metadata:
 
 - `snapshot`：**经 lark-cli 拉取飞书需求原文全文**放入 `{md}`（原文快照 = 体检与澄清的依据版本，平台据此实现出处定位；推送前报告快照字节数）
 - `domains`：全局需求域顺序数组（本轮体检的需求域聚类，如 修改评选活动/状态机与流转/…；体检与澄清分组同源同序）
-- `digest`：概述、角色、功能点地图（features，含行级出处 `src`）、**需求点注册表 fr_points**（即 digest §7 规则表的 FR 编号；字段与 group/module 粒度见 payload-schema）、流程步骤表 flows（§5 主流程）与状态机流转边表 states（§6 边表直投；两表 `gap:true` 为原文断点行、next/to 填 `?`）
+- `digest`：概述、角色、功能点地图（features，含行级出处 `src`）、**需求点注册表 fr_points**（即 digest §7 规则表的 FR 编号；字段与 group/module 粒度见 payload-schema）、流程步骤表 flows（§5 主流程）与状态机流转边表 states（§6 边表直投；两表 `gap:true` 为原文断点行、next/to 填 `?`）；另带 `scope{goals,tracks,out_of_scope,dependencies}` 与 `concepts[]`，从 digest 文件区块 1 四组标签行与区块 3 概念表按 payload-schema「行形态」表读回。写「无」→ 空数组；**标签行缺失时不得静默推**——重推是覆盖，先向用户列明推送将清空平台上哪些页签内容，确认后才推
 - `audit`：分级计数 + 问题明细（`{id:"体检.P01", level, title, where, go, group:"<需求域>", quote:"「完整冲突原文」"}`，go = 处理状态/去向）
 - `items`：澄清清单，**seq 必须用原始编号**（如 `P19`），`theme` 必填（需求域，与 audit group 同体系），`quote` 带原文摘引（可空），`answer` 带上本地已有的答复内容
 - `doc`（可选，本地存在 `sdlc/<需求名>/intake/doc-*.json` 时推送）：先把 doc.media 逐个上传 `POST /api/requirements/<reqId>/media?name=…&mediaId=…`（raw bytes），再在 payload 顶层带 `doc:{blocks,media,source,generator,guard}`（含 guard，原样透传 intake/doc-*.json 顶层，不得手工增删改——平台按其做守恒终检）与各条目 `anchor`（由 `../sdlc-intent/scripts/resolve_anchors.py` 批量附加——脚本与 doc.json 均随 sdlc-intent 分发，单独安装 sdlc-sync 时该引用仅作来源说明、不依赖其存在，本条不生效）；上传/推送返回含 `docUpdated/missingMedia`

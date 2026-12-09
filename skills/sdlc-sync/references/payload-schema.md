@@ -6,6 +6,7 @@
 
 - POST /api/requirements —— 建卡
 - POST /api/requirements/{id}/artifacts —— 推体检产物（三件套）
+- digest.scope / concepts 行形态（回路）
 - doc.guard 内容守恒契约
 - incremental_bundle 草稿契约
 - POST /api/requirements/{id}/media —— 媒体上传
@@ -68,6 +69,25 @@
       {"obj": "评选活动", "from": "进行中", "to": "?", "on": "活动截止",
        "src": "详述6.3", "gap": true, "anchor": "（可选）"}
     ],
+    "scope": {
+      "goals": [
+        {"text": "参评人可在线提交作品并追踪评审进度", "src": "详述1.1"}
+      ],
+      "tracks": [
+        {"name": "作品评选", "kind": "main", "modules": ["评选活动管理（列表）", "作品提交"]},
+        {"name": "消息通知改动", "kind": "side", "modules": ["通知设置"]}
+      ],
+      "out_of_scope": [
+        {"name": "作品提交", "func": "批量导入作品", "reason": "附录注明本期不做", "src": "附录"},
+        {"name": "移动端", "reason": "本期只做 PC 端，移动端作品页不改", "src": "文末"}
+      ],
+      "dependencies": [
+        {"name": "消息中心", "note": "评审结果通知经消息中心下发", "status": "partial", "src": "详述7.2"}
+      ]
+    },
+    "concepts": [
+      {"term": "评选活动", "def": "一次完整的作品征集与评审过程", "src": "关键词释义", "status": "defined", "note": ""}
+    ],
     "md": "（可选）digest 原文 markdown，用于平台折叠展示（含假设清单，是「需求.Axx」引用的定位落点）"
   },
   "audit": {
@@ -108,12 +128,39 @@
 - `quote` 平台侧无长度限制，取完整冲突/依据原文，渲染为引用块并作快照定位锚
 - `doc`（可选顶层）：`{blocks,media,source,generator,guard}`，由 sdlc-intent 的 parse_doc.py 产出、顶层原样透传（guard 不得手工增删改）；推送前需先完成媒体上传（见下两节）。**仅用于外部导入**（sdlc-sync 首推）；质检/增量质检 payload **不含 doc**——原文块表权威已落库，草稿采纳时平台剥除 doc 透传（带 guard 的外部导入走守恒终检，回环数据不落 artifact）
 - `fr_points[]`/`features[]`/`audit.items[]`/`items[]` 增可选 `anchor`（原文块 ID，可由 sdlc-intent 的 resolve_anchors.py 批量附加；非空时前端直达原文条款，缺省回退 needle 文本定位）
+- `digest.scope` / `digest.concepts[]`（平台宽进：缺键按空处理；质检产出必带，无内容给空数组）：摘要页签「目标 / 范围外 / 依赖」三行、功能点地图按主线分组、核心概念表的数据源，与 digest §1 / §3 同一次梳理产出。
+  - `scope.goals[]` `{text, src}`：产品目标，一条一句、带出处
+  - `scope.tracks[]` `{name, kind, modules}`：业务主线；`kind` = `main`（主线）| `side`（配套改动）；`modules` = 该主线的全部页面/模块名，须与某 `features[].m` 去 `⭐ ` 后**逐字一致**，一个页面/模块只属一条主线
+  - `scope.out_of_scope[]` `{name, func, reason, src}`：范围外条目，两类——**行级**（对应 digest §4 中带「（范围外）」标记的行）：`name` = 该行页面/模块名（去 ⭐）、`func` = 该行「功能」列原文（不含标记；标记同样不进 `features[].func`）；**整体排除**（不对应功能点行的整端 / 整系统 / 整类需求）：`func` 省略，只有 `name`（排除对象）与 `reason`
+  - `scope.dependencies[]` `{name, note, status, src}`：外部依赖（外部系统/平台/终端/设备/套餐）；`status` = `ok`（口径完整）| `partial`（口径不全）| `undefined`（原文未定义）
+  - `concepts[]` `{term, def, src, status, note}`：与 digest §3 概念表四列 1:1；`status` = `defined`（✅已定义）| `unused`（⚠️已定义未使用）| `undefined`（🤔被引用未定义），状态列括号里的补充说明进 `note`
+  - 平台归一：对象过白名单（未知键剥除、缺键补空），枚举外的 `kind` / `status` 归空串；`modules` 与功能点行对不上的行由页签归入「其他」组显示条数（漂移可见，不静默）
+  - **回路**：pull-artifacts 渲染与 push-artifacts 读回都以「digest.scope / concepts 行形态」一节为准
 - 副作用：状态 → `clarifying`；重复推送 = 覆盖（version+1）；`published` 后拒绝（快照随之冻结）
 - **changed 卡行为**：409「该需求处于变更中（changed），全量重推已关闭」——已发布需求的原文消化走平台增量通道（变更单 confirm → 增量质检合并 → 重新发布回 published 后全量通道重开；全量重推既会隐式吞掉 changed 态、又会按来源合并删掉增量接编的已答澄清项）；rebaseline 变更单例外，单放行一次
 - 返回 `{"ok":true,"items":N,"frPoints":N,"carriedAnswers":N,"changedQuestions":N,"snapshotUpdated":bool,"docUpdated":bool,"missingMedia":N,"danglingPids":N,"blankRoles":N,"droppedRoles":N}`
 - `missingMedia` 字段保留仅为出参形状兼容，**成功响应恒为 0**——媒体缺失即 409 拒收（缺失计数与前若干个 mediaId 见错误文案），doc 不落库，不再有宽松计数落库（媒体须全部上传成功后再推）；`changedQuestions` = seq 已存在但问题文本已变（P 编号漂移）的条数，这些条不携带旧答复
 - `danglingPids`（观察信号非守卫）：payload 内全部 `flows[].pids` 不属于（本 payload `items[].seq` ∪ 存量 `local` 行 seq）的计数——平台照常透传落库（宽进语义不变），前端点击悬空 pid 的「未定位」提示仍是交互兜底；持续 >0 说明生产端 pids 引用纪律失守，应查生成 prompt 遵循率而非平台行为
 - `blankRoles` / `droppedRoles`（观察信号非守卫）：`roles[]` 中空 `role` 与非 string/object 要素的丢弃计数——平台过滤后落库不阻断；持续 >0 说明生产端 roles 形态漂移（历史事故：对象被 `asText` 静默转空串）
+
+## digest.scope / concepts 行形态（回路）
+
+`digest.scope` 四组与 `digest.concepts[]` 在本地 digest 文件中的固定形态。pull-artifacts 按本表渲染进 `intake/digest-<日期>.md`，push-artifacts 按本表读回；与 sdlc-intent 的 digest-template 区块 1 / 区块 3 同形，两侧都以本表为准，格式走样回路即断。
+
+| 字段 | digest 文件中的形态 |
+|---|---|
+| `scope.goals[]` | `**目标**：` 标签行下，每条 `- <text>（出处：<src>）` |
+| `scope.tracks[]` | `**主线**：` 下，每条 `- <name>（主线 / 配套改动）：<modules 用「、」连接>`；`主线` ↔ `kind:"main"`，`配套改动` ↔ `kind:"side"` |
+| `scope.out_of_scope[]` 行级 | `**范围外**：` 下，每条 `- <name>｜<func>：<reason>（出处：<src>）` |
+| `scope.out_of_scope[]` 整体排除 | 同组，每条 `- <name>：<reason>（出处：<src>）`（无「｜」，无 `func`） |
+| `scope.dependencies[]` | `**外部依赖**：` 下，每条 `- <name>（口径完整 / 口径不全 / 原文未定义）：<note>（出处：<src>）`；三值 ↔ `status` `ok / partial / undefined` |
+| `concepts[]` | `## 3. 核心概念` 四列表（术语 / 释义 / 出处 / 状态）每行一条，前三列 ↔ `term / def / src`；状态列为 `✅已定义 / ⚠️已定义未使用 / 🤔被引用未定义`（↔ `defined / unused / undefined`），其后括号内的补充说明进 `note` |
+
+- 四个标签行顺序固定、各占一行（标签行后不接内容，条目另起 `- ` 行），**不得省略**；空数组渲染为标签行下一行 `- 无`，`concepts[]` 为空则 §3 写「原文未提及」；读回时「无」与「原文未提及」映成空数组
+- 一条一项、项内不换行；结构分隔符一律全角（`：`「（）」「｜」「、」）。字段为空串时该位渲染「—」，读回时「—」映回空串
+- 行级范围外条目的 `name` / `func` 对应 digest §4 中带「（范围外）」标记的行（`func` 不含标记）。`func` 是功能列原文、可含冒号——读回时以 §4 该行原文做子串匹配，不按冒号切分
+- **标签行缺失 ≠ 写「无」**：写「无」= 确认没有 → 空数组；标签行缺失 = 本地 digest 未产出该组（旧形态或走样）——重复推送是覆盖，直接推会清空平台上对应的页签内容。push-artifacts 须先向用户列明「推送后哪些页签内容将被清空」，确认后才推，不得静默映成空数组
+- 同集合安装时，渲染或读回后可跑 sdlc-intent 的 `check_flowviz.py --rows-only <digest md>` 机检本形态（脚本随 sdlc-intent 分发；单独安装 sdlc-sync 时不可用，以本表为准）
 
 ## doc.guard 内容守恒契约
 
@@ -260,7 +307,7 @@ changed 卡（`card.status == "changed"`）下可正常拉取（面对重开 + �
 ## GET 端点（读）
 
 - `GET /api/requirements?iter=&status=` 需求列表（含 totalQ/answeredQ/caseCount 聚合）
-- `GET /api/requirements/{id}` 详情：card（含 riskTier、status：submitted/reviewing/clarifying/published/changed）、items（含 quote、`answerText`（同 /answers 口径）与 `options/module/layer`）、digest（`roles` 为 `{role,duty,scene,src}` 对象数组；features 含 src；flows/states 含 src/anchor/gap；flows 含 `pids` 数组）、audit（items 含 group/quote/relatedCases、`layer`）、`snapshot{md,at,version}`、`domains[]`、frPoints（含 source/group/module/**coveredBy**）、answered/totalQ、`standard{markdown,version,pushedAt}`（**仅发布后存在**；pull-dev-bundle 的 standard 来源）
+- `GET /api/requirements/{id}` 详情：card（含 riskTier、status：submitted/reviewing/clarifying/published/changed）、items（含 quote、`answerText`（同 /answers 口径）与 `options/module/layer`）、digest（`roles` 为 `{role,duty,scene,src}` 对象数组；features 含 src；flows/states 含 src/anchor/gap；flows 含 `pids` 数组；`scope{goals,tracks,out_of_scope,dependencies}` 与 `concepts[]` 各键恒在——新字段上线前推送的存量卡为空数组）、audit（items 含 group/quote/relatedCases、`layer`）、`snapshot{md,at,version}`、`domains[]`、frPoints（含 source/group/module/**coveredBy**）、answered/totalQ、`standard{markdown,version,pushedAt}`（**仅发布后存在**；pull-dev-bundle 的 standard 来源）
 - `GET /api/requirements/{id}/design` 设计视图：`tier`、`repos[]`（多目标仓）、`skipDeclared{by,at}`（C 级轻量跳过声明，无正文）、`finalized{by,at,md,version}`（**version 每次 finalize 递增、首次 1**——重拉凭据）、`draft{md,taskId,updatedAt}`、`phase`: `skipped|final|draft|none`（pull-dev-bundle 只认 final=落盘 / skipped=记凭据不落文件）
 - `GET /api/requirements/{id}/gate` 门禁视图：`rounds[{roundNo,status:pending|released,openedAt,releasedAt,releasedBy,reviewMode,fanout,contextMode,issuesMd}]`——**issuesMd = 该轮 issues 文件 md 全文留档（ingest 时存），`null` = 平台留档功能上线前的存量轮**，此时 pull-dev-bundle 不产出 issues 投影（处置见 SKILL.md 第 7 节）；`issues[]`（最新轮结构化行：code/sev/theme/role/scene/quote/loc/basis/div/tradeoff/unit/filed/verdict(`""|revise|reject|query`)/verdictNote/verdictBy/verdictAt/revLocation/revStatus(`""|pending|done`)）；`units[]`（读面聚合，另有 `filed` 值 = 备案组）；`phase`: `blocked|running|summary|deciding|released`
 - `GET /api/fr-points?req_id=` 需求点编号集（表单软校验数据源）
