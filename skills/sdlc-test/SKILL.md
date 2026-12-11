@@ -3,7 +3,7 @@ name: sdlc-test
 description: "AI 测试智能体编排：开发完成验证（外部服务健康探测+冒烟）→用例生成→静态一致性→浏览器功能测试→报告；子命令 cases/dev/static/exec/spec/report 独立可重跑，两道人工关卡，通过用例可资产化为 Playwright spec。Orchestrates AI testing: dev-complete verification (health probe + smoke against an externally supplied service), case generation, static consistency checks, browser functional testing, and reports. Subcommands (cases/dev/static/exec/spec/report) are re-runnable with two human checkpoints; passing cases can be assetized into Playwright specs for zero-token regression. Use when 用户要求 AI 测试、生成测试用例、开发完成验证、冒烟自测、执行测试、提测验证、回归测试、生成回归脚本、spec 资产化，或说 AI testing、test generation、browser E2E、playwright spec。用法：/sdlc-test cases|dev|static|exec|spec|report 需求名"
 metadata:
   display-name: "SDLC·AI 测试"
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # AI 测试智能体
@@ -55,6 +55,7 @@ Cases 进度：
 
 - 输入优先级：`sdlc/<需求名>/intake/standard-*.md` 最新一份（文件名日期最大；平台发布物只读投影，**存在则以定稿为最高需求口径**）> `intake/digest-*.md` 三件套 > 原始需求文档。梳理文档的角色权限矩阵、状态机图、流程图、规则口径清单是设计直接输入；体检报告疑似问题转重点用例；PM 清单已澄清口径回填预期
 - **独立性纪律（红线）**：生成过程禁止读技术设计文档（`sdlc/<需求名>/design/design.md`、任务系统/协作工具中的设计文档等）——用例必须与设计从需求基准（standard 定稿优先，无则三件套）独立推导，sdlc-gate 交叉审查才有价值。用户坚持要读时先说明后果并征得明确确认，且在 cases.md 头部注明「已读设计，交叉独立性破坏」。**C 级例外**：`design/plan.md` 属设计产物；C 级 cases 若在 plan.md 后生成，允许读取，但须在 cases 头注明「已读 plan.md，交叉独立性降级（C 级主会话自查）」；A/B 级仍按红线执行
+- **同会话降级与恢复（子代理独立重生成）**：用例与设计在同一会话生成时（生成上下文已含设计内容，物理隔离不可能），标记「交叉独立性形式降级」并在 cases 头注明；**恢复机制（A/B 级默认执行，C 级可选）**——扇出**全新上下文子代理**，只喂需求基准（standard 定稿优先，无则三件套）与生成规范（case-template.md ＋ design-techniques.md），明令禁读 `design/` 目录与 `test/cases.md`，独立产出一版**直接覆写 `test/cases.md`**；主会话凭上下文中的原版做 diff：**差异即「设计是否带偏用例」的交叉检查点**——原版中可回溯到需求基准（FR/假设/体检裁决）的增量用例编辑并入，仅锚定设计内容的丢弃；上下文不可考时跳过合并，独立版即终版；终版头部注明「子代理全新上下文独立生成，已与同会话版交叉比对」。diff 对照本身是一次免费交叉审查，两版一致的用例置信更高；独立版在需求基准中发现的口径含糊点（如裁决文字相互引用已作废口径）须回写三件套修正
 - 设计技术清单、优先级口径与分级生成范围见 `references/cases/design-techniques.md`，必须先读；用例文件头部「风险分级」取自 digest 头（缺失按 A 级），生成范围按 §7 规则表 FR 级逐条裁剪
 - 关卡1 措辞：「用例已生成于 <路径>，请审核；确认后我继续，需修改请直接说」。迭代直至用户确认，然后把头部 `审核状态` 改为 `已确认（日期）`
 
