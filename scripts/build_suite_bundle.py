@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 SUITE_SLUG = "sdlc-suite"
 SUITE_NAME = "SDLC 研发全流程套件"
-SUITE_SUMMARY = "需求梳理与平台定稿、技术设计、AI 测试、对抗式评审、视觉还原、上线前检查、写入红线与会话交接，覆盖研发全流程的技能套件"
+SUITE_SUMMARY = "需求梳理与平台定稿、技术设计、AI 测试、对抗式评审、视觉还原、Java 性能诊断、上线前检查、写入红线与会话交接，覆盖研发全流程的技能套件"
 ENTRY = "sdlc-platform"
 
 # (skill, 分组, 一句话说明)。分组：flow = 按研发顺序使用；cross = 横切。列表顺序即套件成员顺序。
@@ -44,12 +44,13 @@ MEMBERS = [
     ("sdlc-gate", "flow", "设计与用例定稿后的分档对抗式评审关卡，并检查开发入口"),
     ("sdlc-doubt", "flow", "对非平凡技术决策做全新上下文的对抗式复查"),
     ("sdlc-ui-visual", "flow", "以 Figma 或基准图为准做截图比对与分轮修复"),
+    ("sdlc-java-perf", "flow", "用 Arthas 诊断本地 Java 慢接口、重复调用与线程阻塞，采样后核验清理"),
     ("sdlc-release-check", "flow", "扫描相对基线分支的改动，列出上线时要手工做的配置、注册、DDL/DML 与通知（只能手动调用）"),
     ("sdlc-guardrails", "cross", "写入时按项目 guardrails.yaml 拦截红线，另有 pre-commit 兜底"),
     ("sdlc-handoff", "cross", "会话交接卡，换会话 / 换机器 / 换 agent 继续任务"),
 ]
 
-NOTE = "sdlc-guardrails 的 hook、sdlc-test 的 Playwright 回归需要本机 Python / Node 环境；安装套件不会自动执行任何步骤。"
+NOTE = "sdlc-guardrails 的 hook、sdlc-test 的 Playwright 回归需要本机 Python / Node 环境。sdlc-java-perf 需要 macOS、Python 3.9+、完整 JDK 与 Arthas 4.x。安装套件不会自动执行任何步骤。"
 
 
 def fail(msg: str) -> None:

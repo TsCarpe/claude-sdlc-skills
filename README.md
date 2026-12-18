@@ -4,7 +4,7 @@
 [![validate](https://github.com/TsCarpe/claude-sdlc-skills/actions/workflows/validate.yml/badge.svg)](https://github.com/TsCarpe/claude-sdlc-skills/actions/workflows/validate.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**AI-native SDLC skills for Claude Code**（其他兼容 agent 经 [skills.sh](https://skills.sh) 亦可安装）——把 SDLC 里最耗人的重复劳动交给 AI：需求梳理、技术设计、测试用例与浏览器执行、对抗评审、设计稿视觉还原、发版审计；内容红线由脚本写入即拦，流程关卡由脚本在入口校验；**人只在两处关口裁决**。不是 prompt 合集，是带关卡、留档、降级路径的完整工作流。
+**AI-native SDLC skills for Claude Code**（其他兼容 agent 经 [skills.sh](https://skills.sh) 亦可安装）——把 SDLC 里最耗人的重复劳动交给 AI：需求梳理、技术设计、测试用例与浏览器执行、对抗评审、设计稿视觉还原、Java 性能诊断、发版审计；内容红线由脚本写入即拦，流程关卡由脚本在入口校验；**人只在两处关口裁决**。不是 prompt 合集，是带关卡、留档、降级路径的完整工作流。
 
 文档以中文为主，skill 对中英文触发语均响应；在真实 Java 项目上端到端跑通后开源。
 
@@ -37,13 +37,14 @@ flowchart LR
     G --> H{{人 · 复验缺陷}}
     DB[sdlc-doubt<br/>决策对抗复查] -. 任意阶段旁路 .-> F
     UV[sdlc-ui-visual<br/>设计稿视觉还原] -. 开发后旁路 .-> G
+    JP[sdlc-java-perf<br/>Java 性能诊断] -. 开发联调旁路 .-> G
     CR[sdlc-release-check<br/>上线前检查] -. 发版前旁路 .-> G
     PF[sdlc-platform<br/>原始需求转标准文档] -. 独立平台链路，产出标准文档 .-> F
 ```
 
 六边形 = 人工关口，只有两处；旁路机制随时可插。带真实产物片段的 6 步走查见 [example-walkthrough](docs/example-walkthrough.md)。
 
-## 11 个 skill 一览
+## 12 个 skill 一览
 
 | skill | 阶段 | 干什么 · 触发示例 |
 |---|---|---|
@@ -53,6 +54,7 @@ flowchart LR
 | [sdlc-gate](skills/sdlc-gate/SKILL.md) | 设计+用例定稿后 | 按风险分级分档对抗评审（A=4 / B=2 个全新上下文子代理，C=主会话自查）产出 issue 清单，人工逐条裁决后放行开发与测试执行。`/sdlc-gate <需求名>` |
 | [sdlc-doubt](skills/sdlc-doubt/SKILL.md) | 旁路 · 任意阶段 | 对刚做出的非平凡技术决策发起对抗式独立复查。「这个判断我不放心，帮我质疑一下」 |
 | [sdlc-ui-visual](skills/sdlc-ui-visual/SKILL.md) | 旁路 · 开发后视觉验收 | 以 Figma 链接或基准图为唯一基准，真实截图比对（DOM 几何逐项 + 像素热区 + 小元素放大判读）驱动分级修复轮（≤5 轮）+ 功能回归，六要素汇报。「照这张设计稿把弹窗还原一下 / 跑个 ui check」 |
+| [sdlc-java-perf](skills/sdlc-java-perf/SKILL.md) | 旁路 · 开发联调 | 用 Arthas 限时采样本地 Java 服务，按方法耗时和调用次数排查慢接口、重复调用与线程阻塞，结束后核验端口。「订单列表偶尔要两秒，帮我看时间花在哪」 |
 | [sdlc-release-check](skills/sdlc-release-check/SKILL.md) | 旁路 · 发版前 | 扫描 Java+SQL diff，提取发版前需人工处理的事项：Apollo/Nacos 配置 Key、xxl-job 任务、MQ 订阅、DDL/DML 变更分级，汇总成发布时刻表。「跑上线前检查」 |
 | [sdlc-guardrails](skills/sdlc-guardrails/SKILL.md) | 横切 · 写入瞬间 | PostToolUse hook 按项目 guardrails.yaml 机械拦截违规写入，pre-commit 兜底 + 存量基线扫描。「给这个项目接红线拦截」 |
 | [sdlc-sync](skills/sdlc-sync/SKILL.md) | 横切 · 产物出口/入口 | 本地 markdown 产物推上团队平台、拉回 PM 澄清答复、发布后开发包一键拉回本地（standard/design/cases/gate 裁决投影，平台本体在独立仓 sdlc-platform）。「把三件套推上平台 / 拉一下 PM 的答复 / 拉开发包」 |
@@ -96,6 +98,8 @@ npx skills update <skill名> -g                   # 更新单个；跨文件迁�
 ## 按需采用，不必全装
 
 按依赖重量逐级上，每一级都独立可用（论证见 [workflow.md §7.3](docs/workflow.md)）：
+
+**sdlc-java-perf** 可单独用于 macOS 本地开发环境。需要 Python 3.9+、目标进程使用的完整 JDK 和已解压的 Arthas 4.x（默认 `~/Downloads/arthas-bin`，可设 `ARTHAS_HOME`）。无需给每个服务配置 MCP。
 
 另有 **sdlc-handoff**（零外部依赖，任意 git 仓库可用）：会话上下文将满或要换 agent 时，把当前任务压成一张交接卡，新会话凭卡接手继续——它不参与下面的依赖分级，随时可插。
 

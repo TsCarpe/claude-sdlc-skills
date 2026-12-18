@@ -10,7 +10,7 @@
 
 Skill 本体在内网 GitLab 仓库 `sdlc/claude-sdlc-skills`，默认分支 `main` 已包含它，目录是 `skills/sdlc-platform`。下面命令里的 `<gitlab-host>` 换成你自己的 GitLab 根地址。
 
-只装这一个 skill。不要把整仓 11 个 skill 都拷进技能目录。
+只装这一个 skill。无需把仓库里的其他 skill 都拷进技能目录。
 
 ## Cursor
 

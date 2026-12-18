@@ -1,19 +1,19 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "claude-sdlc-skills",
-  "description": "AI-native SDLC skills for Claude Code and other coding agents: requirement intake & audit, technical design, AI test orchestration, adversarial review gate, in-flight decision review, design-to-code visual restoration, pre-release audit, write-time guardrail enforcement, artifact sync to team platform.",
+  "description": "AI-native SDLC skills for Claude Code and other coding agents: requirement intake & audit, technical design, AI test orchestration, adversarial review gate, in-flight decision review, design-to-code visual restoration, local Java performance diagnosis, pre-release audit, write-time guardrail enforcement, artifact sync to team platform.",
   "owner": {
     "name": "TsCarpe"
   },
   "plugins": [
     {
       "name": "sdlc-skills",
-      "description": "Eleven SDLC skills: sdlc-intent (PRD digest + seven-layer audit + A/B/C risk tiering), sdlc-design (technical design: alternatives, tiered interface contracts, shared assets, C/H decisions, slicing constraints), sdlc-test (cases/dev/static/exec/spec/report with human checkpoints), sdlc-gate (risk-tiered adversarial review gate: 4/2 fresh-context subagents or self-check, plus guard_dev), sdlc-doubt (adversarial re-check of non-trivial decisions), sdlc-ui-visual (design-to-code visual restoration via screenshots: DOM geometry + pixel heatmap + tiered fix rounds), sdlc-release-check (pre-release audit: config keys, job/MQ registrations, DDL/DML grading, runbook), sdlc-guardrails (write-time red-line engine: PostToolUse hook + pre-commit + baseline scan), sdlc-sync (artifact sync bridge between local markdown and the team-facing platform), sdlc-handoff (cross-agent session handoff: self-contained card, drift check, direct takeover), sdlc-platform (first-round flow via two MCP endpoints).",
+      "description": "Twelve SDLC skills: sdlc-intent (PRD digest + seven-layer audit + A/B/C risk tiering), sdlc-design (technical design, contracts, shared assets, decisions and slicing), sdlc-test (cases/dev/static/exec/spec/report with human checkpoints), sdlc-gate (risk-tiered adversarial review gate: 4/2 fresh-context subagents or self-check, plus guard_dev), sdlc-doubt (adversarial re-check of non-trivial decisions), sdlc-ui-visual (screenshot-based design verification), sdlc-java-perf (local Java performance diagnosis with Arthas), sdlc-release-check (pre-release audit: config keys, job/MQ registrations, DDL/DML grading, runbook), sdlc-guardrails (write-time red-line engine: PostToolUse hook + pre-commit + baseline scan), sdlc-sync (artifact sync bridge between local markdown and the team-facing platform), sdlc-handoff (cross-agent session handoff: self-contained card, drift check, direct takeover), sdlc-platform (first-round flow via two MCP endpoints).",
       "author": {
         "name": "TsCarpe"
       },
       "category": "development",
-      "keywords": ["sdlc", "handoff", "requirement", "testing", "regression", "design-doc", "adversarial-review", "guardrails", "release-audit", "playwright", "e2e", "code-review", "agent-skills", "figma", "visual-regression"],
+      "keywords": ["sdlc", "handoff", "requirement", "testing", "regression", "design-doc", "adversarial-review", "guardrails", "release-audit", "playwright", "e2e", "code-review", "agent-skills", "figma", "visual-regression", "java", "arthas"],
       "source": "./",
       "strict": false,
       "skills": [
@@ -23,6 +23,7 @@
         "./skills/sdlc-gate",
         "./skills/sdlc-doubt",
         "./skills/sdlc-ui-visual",
+        "./skills/sdlc-java-perf",
         "./skills/sdlc-release-check",
         "./skills/sdlc-guardrails",
         "./skills/sdlc-sync",

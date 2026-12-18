@@ -1,0 +1,4 @@
+interface:
+  display_name: "SDLC·Java 性能诊断"
+  short_description: "用 Arthas 定位本地 Java 慢接口、重复调用和线程阻塞，核验采样清理"
+  default_prompt: "使用 $sdlc-java-perf 排查本地 Java 接口耗时，给出实测依据、源码位置和复测建议。"
