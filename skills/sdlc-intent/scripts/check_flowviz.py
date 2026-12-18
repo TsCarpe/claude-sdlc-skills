@@ -16,7 +16,10 @@ digest 产物（含「## 1. 概述」标题）另查结构化行——payload `d
 区块 1「目标 / 主线 / 范围外 / 外部依赖」四个标签行齐全、有序、独占一行，条目形态与枚举合法；
 主线模块名与功能点地图「页面/模块」列逐字一致且只属一条主线；范围外行级条目与地图中带
 「（范围外）」标记的行双向对上；区块 3 概念表四列、状态列取值合法。
-不含「## 1. 概述」标题的产物（标准文档等）不查结构化行。
+不含「## 1. 概述」标题的产物（标准文档等）不查结构化行；但带区块 3 / 区块 4 标题却没有该标题的产物
+按 digest 判违规（区块 1 标题写走样时不得静默跳过）。
+容错（不误报合规产物）：条目出处可带一层全角括号；主线行带了尾部出处先剥再解析（主线行本身不带出处）；
+概念状态列的变体选择符与空白不敏感（「⚠已定义未使用」「✅ 已定义」同义）。
 
 权威源是仓根 scripts/check_flowviz.py（平台流水线直调路径），本文件是随
 sdlc-intent skill 分发的副本——修改必须双写两份，先改权威源再同步本副本。
@@ -40,11 +43,18 @@ LABELS = ("目标", "主线", "范围外", "外部依赖")
 SEC1_RE = re.compile(r"^##[ \t]*1[.、．][ \t]*概述[ \t]*$", re.M)   # 标题恰为「概述」才查结构化行
 LABEL_RE = re.compile(r"^\*\*(目标|主线|范围外|外部依赖)\*\*[ \t]*：(.*)$")
 ITEM_RE = re.compile(r"^- (\S.*)$")
-SRC_RE = re.compile(r"（出处：([^（）]+)）$")        # 条目尾部的出处，取最后一次出现
+# 条目尾部的出处，取最后一次出现；出处自身可带一层全角括号（「详述3.2（批次一）」是合法的条款级出处）
+SRC_RE = re.compile(r"（出处：((?:[^（）]|（[^（）]*）)+)）$")
 TRACK_RE = re.compile(r"^(\S.*?)（(主线|配套改动)）：(\S.*)$")
 DEP_RE = re.compile(r"^(\S.*?)（(口径完整|口径不全|原文未定义)）：(\S.*)$")
 CONCEPT_STATUS = ("✅已定义", "⚠️已定义未使用", "🤔被引用未定义")
+# 状态列匹配口径：去变体选择符（⚠️ = ⚠ + U+FE0F）与全部空白——「⚠已定义未使用」「✅ 已定义」与规范写法同义
+CONCEPT_STATUS_NORM = tuple(s.replace("️", "") for s in CONCEPT_STATUS)
 OOS_MARK = "（范围外）"                              # 功能点地图功能列的范围外行标记
+# digest 的身份标记：带区块 3 / 区块 4 标题却没有「## 1. 概述」的产物按 digest 判违规（标题写走样不得静默跳过）；
+# 标准文档等用「一、需求概述与边界」式标题，不会命中
+DIGEST_MARK_RES = (re.compile(r"^##[ \t]*3[.、．][ \t]*核心概念", re.M),
+                   re.compile(r"^##[ \t]*4[.、．][ \t]*功能点地图", re.M))
 
 
 def _section(text: str, num: str, title: str):
@@ -176,6 +186,11 @@ def _check_scope_lines(sec1: str, text: str, src: str, problems: list, warns: li
     tracked: dict[str, str] = {}   # 模块 → 所属主线名
     for i, it in enumerate(items("主线"), 1):
         w = f"{where}「主线」第 {i} 条"
+        # 主线行不带出处（tracks 无 src 字段）；按「条目一律带出处」的通用纪律给主线行补了尾部出处的，
+        # 容错剥掉再解析——不剥会把「模块B（出处：…）」整个当成模块名误报找不到
+        src_m = SRC_RE.search(it)
+        if src_m:
+            it = it[:src_m.start()].strip()
         m = TRACK_RE.match(it)
         if not m or not m.group(1).strip() or not m.group(3).strip():
             problems.append(f"{w}形态不符「{it[:24]}」——写 `- <主线名>（主线 / 配套改动）：<模块A>、<模块B>`，"
@@ -257,20 +272,23 @@ def _check_concepts(text: str, src: str, problems: list) -> None:
         if len(r) != 4:
             problems.append(f"{src} 区块 3 第 {i} 行不是四列——补充说明写状态列括号里，不另起列")
             continue
-        st = r[3]
-        tok = next((s for s in CONCEPT_STATUS if st.startswith(s)), None)
-        rest = st[len(tok):].strip() if tok else st
+        st = re.sub(r"\s+", "", r[3].replace("️", ""))   # 状态列归一（见 CONCEPT_STATUS_NORM）
+        tok = next((s for s in CONCEPT_STATUS_NORM if st.startswith(s)), None)
+        rest = st[len(tok):] if tok else st
         if not tok or (rest and not (rest.startswith("（") and rest.endswith("）"))):
-            problems.append(f"{src} 区块 3 第 {i} 行状态列「{st}」不合法——只能是 ✅已定义 / "
+            problems.append(f"{src} 区块 3 第 {i} 行状态列「{r[3].strip()}」不合法——只能是 ✅已定义 / "
                             f"⚠️已定义未使用 / 🤔被引用未定义 三者之一，补充说明写紧随其后的括号里")
 
 
 def _check_digest_rows(text: str, src: str, problems: list, warns: list, rows_only: bool = False) -> None:
     """digest 产物（含「## 1. 概述」）才查区块 1 / 区块 3 结构化行；其他产物不查。"""
     sec1 = _section(text, "1", "概述")
-    if sec1 is None or not SEC1_RE.search(text):   # 「## 1. 概述与边界」等标准文档标题不算 digest
-        if rows_only:
-            problems.append(f"{src}：未找到「## 1. 概述」标题——--rows-only 只用于 digest 产物")
+    if sec1 is None or not SEC1_RE.search(text):
+        # 「## 1. 概述与边界」等近似标题单独出现不算 digest（标准文档口径）；但带区块 3 / 区块 4 标题的产物
+        # 是 digest——区块 1 标题写走样（如「## 1. 概述与范围」）时不得静默跳过，否则缺标签行的 digest 以 exit 0 放行
+        if rows_only or any(r.search(text) for r in DIGEST_MARK_RES):
+            problems.append(f"{src}：未找到「## 1. 概述」标题——digest 区块 1 标题固定写作「## 1. 概述」"
+                            f"（不要扩写标题；--rows-only 只用于 digest 产物），结构化行未检")
         return
     _check_scope_lines(sec1, text, src, problems, warns)
     _check_concepts(text, src, problems)
@@ -519,6 +537,20 @@ def _selftest() -> int:
                                        "✅已定义 / ⚠️已定义未使用 |"), "fail", None, "状态列"),
         # 非 digest 产物：「## 1. 概述与边界」等近似标题不触发结构化行检查
         ("rows-not-digest", f"## 1. 概述与边界\n\n正文\n\n```flow-viz\n{ok}\n```\n", "clean"),
+        # 区块 1 标题写走样：带区块 3/4 的产物按 digest 判违规，不静默跳过（标签行全缺也须拦）
+        ("rows-heading-renamed", digest("**目标**：旧形态散文\n").replace("## 1. 概述\n", "## 1. 概述与范围\n"),
+         "fail", None, "未找到「## 1. 概述」标题"),
+        ("rows-heading-not-overview", digest(block_ok).replace("## 1. 概述\n", "## 1. 背景与目标\n"),
+         "fail", None, "未找到「## 1. 概述」标题"),
+        # 容错：主线行按通用纪律带了尾部出处（剥掉再解析，不误报模块名找不到）
+        ("rows-track-src-tolerated", digest(block_ok.replace(track, "- 作品评选（主线）：评选活动管理（列表）、"
+                                                                "作品提交（出处：详述1.1）\n")), "clean"),
+        # 容错：出处自身带一层全角括号
+        ("rows-src-nested-paren-ok", digest(block_ok.replace("（出处：详述1.1）", "（出处：详述1.1（背景））")),
+         "clean"),
+        # 容错：状态列符号变体（⚠ 不带变体选择符、符号后多空格）
+        ("rows-concept-status-variant-ok", digest(block_ok, concept="| 作品 | 参评人提交的参赛内容 | 关键词释义 | "
+                                                "⚠ 已定义未使用（正文仅出现一次） |"), "clean"),
     ]
     failed = 0
     for case in cases:

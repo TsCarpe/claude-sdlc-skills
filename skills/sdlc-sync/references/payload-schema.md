@@ -130,15 +130,17 @@
 - `fr_points[]`/`features[]`/`audit.items[]`/`items[]` 增可选 `anchor`（原文块 ID，可由 sdlc-intent 的 resolve_anchors.py 批量附加；非空时前端直达原文条款，缺省回退 needle 文本定位）
 - `digest.scope` / `digest.concepts[]`（平台宽进：缺键按空处理；质检产出必带，无内容给空数组）：摘要页签「目标 / 范围外 / 依赖」三行、功能点地图按主线分组、核心概念表的数据源，与 digest §1 / §3 同一次梳理产出。
   - `scope.goals[]` `{text, src}`：产品目标，一条一句、带出处
-  - `scope.tracks[]` `{name, kind, modules}`：业务主线；`kind` = `main`（主线）| `side`（配套改动）；`modules` = 该主线的全部页面/模块名，须与某 `features[].m` 去 `⭐ ` 后**逐字一致**，一个页面/模块只属一条主线
-  - `scope.out_of_scope[]` `{name, func, reason, src}`：范围外条目，两类——**行级**（对应 digest §4 中带「（范围外）」标记的行）：`name` = 该行页面/模块名（去 ⭐）、`func` = 该行「功能」列原文（不含标记；标记同样不进 `features[].func`）；**整体排除**（不对应功能点行的整端 / 整系统 / 整类需求）：`func` 省略，只有 `name`（排除对象）与 `reason`
+  - `scope.tracks[]` `{name, kind, modules}`：业务主线；`kind` = `main`（主线）| `side`（配套改动）；`modules` = 该主线的全部页面/模块名，须与某 `features[].m` 去 `⭐ ` 后**逐字一致**，一个页面/模块只属一条主线（页面/模块名自身不含「、」）；`kind` 枚举外或 `modules` 为空的条目平台丢弃并计入返回体的 `droppedTracks`
+  - `scope.out_of_scope[]` `{name, func, reason, src}`：范围外条目，两类——**行级**（对应 digest §4 中带「（范围外）」标记的行）：`name` = 该行页面/模块名（去 ⭐）、`func` = 该行「功能」列原文（不含标记；标记同样不进 `features[].func`）；**整体排除**（不对应功能点行的整端 / 整系统 / 整类需求）：`func` 省略，只有 `name`（排除对象）与 `reason`。键名：推送载荷写 `out_of_scope`；平台详情出参是 `outOfScope`（出参 camelCase），把详情原样回推时两种键名都认
   - `scope.dependencies[]` `{name, note, status, src}`：外部依赖（外部系统/平台/终端/设备/套餐）；`status` = `ok`（口径完整）| `partial`（口径不全）| `undefined`（原文未定义）
   - `concepts[]` `{term, def, src, status, note}`：与 digest §3 概念表四列 1:1；`status` = `defined`（✅已定义）| `unused`（⚠️已定义未使用）| `undefined`（🤔被引用未定义），状态列括号里的补充说明进 `note`
-  - 平台归一：对象过白名单（未知键剥除、缺键补空），枚举外的 `kind` / `status` 归空串；`modules` 与功能点行对不上的行由页签归入「其他」组显示条数（漂移可见，不静默）
+  - 平台归一：对象过白名单（未知键剥除、缺键补空），枚举外的 `status` 归空串；`modules` 与功能点行对不上的行由页签归入「其他」组显示条数（漂移可见，不静默）
   - **回路**：pull-artifacts 渲染与 push-artifacts 读回都以「digest.scope / concepts 行形态」一节为准
+  - **变更单增量合并不更新这两组**（与 roles 现状一致）：合并只重算 features/flows/states/summary，`scope` / `concepts` 停在合并前口径；合并后平台 md 重渲染会带上这两组（行形态同回路表），但主线模块、范围外行级条目相对新功能点行可能已漂移——拉取后以功能点地图为准核对
 - 副作用：状态 → `clarifying`；重复推送 = 覆盖（version+1）；`published` 后拒绝（快照随之冻结）
 - **changed 卡行为**：409「该需求处于变更中（changed），全量重推已关闭」——已发布需求的原文消化走平台增量通道（变更单 confirm → 增量质检合并 → 重新发布回 published 后全量通道重开；全量重推既会隐式吞掉 changed 态、又会按来源合并删掉增量接编的已答澄清项）；rebaseline 变更单例外，单放行一次
-- 返回 `{"ok":true,"items":N,"frPoints":N,"carriedAnswers":N,"changedQuestions":N,"snapshotUpdated":bool,"docUpdated":bool,"missingMedia":N,"danglingPids":N,"blankRoles":N,"droppedRoles":N}`
+- 返回 `{"ok":true,"items":N,"frPoints":N,"carriedAnswers":N,"changedQuestions":N,"snapshotUpdated":bool,"docUpdated":bool,"missingMedia":N,"danglingPids":N,"blankRoles":N,"droppedRoles":N,"scopeEntries":N,"missingScope":bool,"droppedTracks":N}`
+- `scopeEntries` / `missingScope` / `droppedTracks`（v1.8，观察信号非守卫）：`scopeEntries` = 本次落库的 scope 四组条目数 + concepts 条目数；`missingScope` = 载荷没带 `digest.scope` 与 `digest.concepts`（旧形态 digest 或不支持 v1.8 的推送方）——推送是全量覆盖，此时平台上这两组被清空；`droppedTracks` = 被丢弃的主线条目数（见 `scope.tracks[]`）。**版本偏斜识别**：返回体里没有 `scopeEntries` 键，说明对端是不支持 v1.8 的旧平台——它按白名单落库、`scope` / `concepts` 被静默丢弃且照样返回 ok，须告知用户而不是当作推送成功
 - `missingMedia` 字段保留仅为出参形状兼容，**成功响应恒为 0**——媒体缺失即 409 拒收（缺失计数与前若干个 mediaId 见错误文案），doc 不落库，不再有宽松计数落库（媒体须全部上传成功后再推）；`changedQuestions` = seq 已存在但问题文本已变（P 编号漂移）的条数，这些条不携带旧答复
 - `danglingPids`（观察信号非守卫）：payload 内全部 `flows[].pids` 不属于（本 payload `items[].seq` ∪ 存量 `local` 行 seq）的计数——平台照常透传落库（宽进语义不变），前端点击悬空 pid 的「未定位」提示仍是交互兜底；持续 >0 说明生产端 pids 引用纪律失守，应查生成 prompt 遵循率而非平台行为
 - `blankRoles` / `droppedRoles`（观察信号非守卫）：`roles[]` 中空 `role` 与非 string/object 要素的丢弃计数——平台过滤后落库不阻断；持续 >0 说明生产端 roles 形态漂移（历史事故：对象被 `asText` 静默转空串）
@@ -150,7 +152,7 @@
 | 字段 | digest 文件中的形态 |
 |---|---|
 | `scope.goals[]` | `**目标**：` 标签行下，每条 `- <text>（出处：<src>）` |
-| `scope.tracks[]` | `**主线**：` 下，每条 `- <name>（主线 / 配套改动）：<modules 用「、」连接>`；`主线` ↔ `kind:"main"`，`配套改动` ↔ `kind:"side"` |
+| `scope.tracks[]` | `**主线**：` 下，每条 `- <name>（主线 / 配套改动）：<modules 用「、」连接>`；`主线` ↔ `kind:"main"`，`配套改动` ↔ `kind:"side"`；主线行不带出处 |
 | `scope.out_of_scope[]` 行级 | `**范围外**：` 下，每条 `- <name>｜<func>：<reason>（出处：<src>）` |
 | `scope.out_of_scope[]` 整体排除 | 同组，每条 `- <name>：<reason>（出处：<src>）`（无「｜」，无 `func`） |
 | `scope.dependencies[]` | `**外部依赖**：` 下，每条 `- <name>（口径完整 / 口径不全 / 原文未定义）：<note>（出处：<src>）`；三值 ↔ `status` `ok / partial / undefined` |
@@ -158,6 +160,7 @@
 
 - 四个标签行顺序固定、各占一行（标签行后不接内容，条目另起 `- ` 行），**不得省略**；空数组渲染为标签行下一行 `- 无`，`concepts[]` 为空则 §3 写「原文未提及」；读回时「无」与「原文未提及」映成空数组
 - 一条一项、项内不换行；结构分隔符一律全角（`：`「（）」「｜」「、」）。字段为空串时该位渲染「—」，读回时「—」映回空串
+- 拉取渲染时详情里的范围外键是 `outOfScope`（平台出参 camelCase），读回推送载荷写回 `out_of_scope`
 - 行级范围外条目的 `name` / `func` 对应 digest §4 中带「（范围外）」标记的行（`func` 不含标记）。`func` 是功能列原文、可含冒号——读回时以 §4 该行原文做子串匹配，不按冒号切分
 - **标签行缺失 ≠ 写「无」**：写「无」= 确认没有 → 空数组；标签行缺失 = 本地 digest 未产出该组（旧形态或走样）——重复推送是覆盖，直接推会清空平台上对应的页签内容。push-artifacts 须先向用户列明「推送后哪些页签内容将被清空」，确认后才推，不得静默映成空数组
 - 同集合安装时，渲染或读回后可跑 sdlc-intent 的 `check_flowviz.py --rows-only <digest md>` 机检本形态（脚本随 sdlc-intent 分发；单独安装 sdlc-sync 时不可用，以本表为准）
@@ -307,7 +310,7 @@ changed 卡（`card.status == "changed"`）下可正常拉取（面对重开 + �
 ## GET 端点（读）
 
 - `GET /api/requirements?iter=&status=` 需求列表（含 totalQ/answeredQ/caseCount 聚合）
-- `GET /api/requirements/{id}` 详情：card（含 riskTier、status：submitted/reviewing/clarifying/published/changed）、items（含 quote、`answerText`（同 /answers 口径）与 `options/module/layer`）、digest（`roles` 为 `{role,duty,scene,src}` 对象数组；features 含 src；flows/states 含 src/anchor/gap；flows 含 `pids` 数组；`scope{goals,tracks,out_of_scope,dependencies}` 与 `concepts[]` 各键恒在——新字段上线前推送的存量卡为空数组）、audit（items 含 group/quote/relatedCases、`layer`）、`snapshot{md,at,version}`、`domains[]`、frPoints（含 source/group/module/**coveredBy**）、answered/totalQ、`standard{markdown,version,pushedAt}`（**仅发布后存在**；pull-dev-bundle 的 standard 来源）
+- `GET /api/requirements/{id}` 详情：card（含 riskTier、status：submitted/reviewing/clarifying/published/changed）、items（含 quote、`answerText`（同 /answers 口径）与 `options/module/layer`）、digest（`roles` 为 `{role,duty,scene,src}` 对象数组；features 含 src；flows/states 含 src/anchor/gap；flows 含 `pids` 数组；`scope{goals,tracks,outOfScope,dependencies}` 与 `concepts[]` 各键恒在——新字段上线前推送的存量卡为空数组；范围外出参键是 `outOfScope`，推送载荷写 `out_of_scope`）、audit（items 含 group/quote/relatedCases、`layer`）、`snapshot{md,at,version}`、`domains[]`、frPoints（含 source/group/module/**coveredBy**）、answered/totalQ、`standard{markdown,version,pushedAt}`（**仅发布后存在**；pull-dev-bundle 的 standard 来源）
 - `GET /api/requirements/{id}/design` 设计视图：`tier`、`repos[]`（多目标仓）、`skipDeclared{by,at}`（C 级轻量跳过声明，无正文）、`finalized{by,at,md,version}`（**version 每次 finalize 递增、首次 1**——重拉凭据）、`draft{md,taskId,updatedAt}`、`phase`: `skipped|final|draft|none`（pull-dev-bundle 只认 final=落盘 / skipped=记凭据不落文件）
 - `GET /api/requirements/{id}/gate` 门禁视图：`rounds[{roundNo,status:pending|released,openedAt,releasedAt,releasedBy,reviewMode,fanout,contextMode,issuesMd}]`——**issuesMd = 该轮 issues 文件 md 全文留档（ingest 时存），`null` = 平台留档功能上线前的存量轮**，此时 pull-dev-bundle 不产出 issues 投影（处置见 SKILL.md 第 7 节）；`issues[]`（最新轮结构化行：code/sev/theme/role/scene/quote/loc/basis/div/tradeoff/unit/filed/verdict(`""|revise|reject|query`)/verdictNote/verdictBy/verdictAt/revLocation/revStatus(`""|pending|done`)）；`units[]`（读面聚合，另有 `filed` 值 = 备案组）；`phase`: `blocked|running|summary|deciding|released`
 - `GET /api/fr-points?req_id=` 需求点编号集（表单软校验数据源）

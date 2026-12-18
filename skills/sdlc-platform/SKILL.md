@@ -3,7 +3,7 @@ name: sdlc-platform
 description: "在产物平台上，把原始需求变成标准需求文档。新建并导入原文、开始质检、采纳质检草稿、逐题澄清、合成并发布标准文档、导出定稿、交给开发。平台是定稿出处。不自己写标准文档，不替用户采纳、答题或发布。用法：/sdlc-platform new|status|source|import|quality|adopt|clarify|synthesize|publish|export|handoff [迭代名]。不带子命令时先介绍平台、按步骤列出命令，建议从第 1 步开始。也响应：导入需求、开始质检、采纳质检、澄清这题、生成标准文档、发布标准文档、导出定稿、交给开发、查状态、到哪了、看原文、查看原始需求。"
 metadata:
   display-name: "SDLC·生成标准需求文档"
-  version: "1.4.5"
+  version: "1.4.6"
 ---
 
 # 原始需求转标准文档（sdlc-platform）
@@ -18,8 +18,10 @@ metadata:
 
 | MCP | 路径 | 工具 |
 |---|---|---|
-| 输入 `sdlc-in` | `/mcp/in` | `get_iteration_status`、`get_source`、`import_requirement`、`start_quality_check`、`adopt_quality_draft`、`submit_clarification`、`start_standard_doc`、`publish_standard` |
-| 输出 `sdlc-out` | `/mcp/out` | `export_standard`、`handoff_to_developer` |
+| 输入 `sdlc-in` | `<平台地址>/api/mcp/in` | `get_iteration_status`、`get_source`、`import_requirement`、`start_quality_check`、`adopt_quality_draft`、`submit_clarification`、`start_standard_doc`、`publish_standard` |
+| 输出 `sdlc-out` | `<平台地址>/api/mcp/out` | `export_standard`、`handoff_to_developer` |
+
+MCP 地址用 `/api/mcp/…`：它随页面的 `/api` 同源转发，经域名或网关访问平台时可达。旧地址 `/mcp/in`、`/mcp/out` 平台仍兼容，但网关不一定转发（访问返回 404 时换成 `/api/mcp/…`），新配置一律不用旧地址。
 
 平台开了写保护时，输入 MCP 要带同一个 `X-Token`。查状态、看原文、导出、交给开发不带。工具返回 `ok: false` 时，用「对用户怎么说」里那一句告诉用户并停下，不要贴 `error` 字段名。新建导入遇到名字冲突时按「新建迭代」复查一次。有 `pendingAssumptions` 时说「发布前有挂起」那一句，拿到用户写的理由后带 `confirm_note` 重发。有 `machineCheck` 时说「发布检查没过」那一句，把没过的项逐条改成白话列给用户，不要改文档。
 

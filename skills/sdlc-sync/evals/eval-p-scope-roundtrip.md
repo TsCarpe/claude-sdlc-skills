@@ -46,7 +46,9 @@
     "「外部依赖」两条：partial 渲染「消息中心（口径不全）：…」、undefined 渲染「对象存储（原文未定义）：—（出处：详述7.3）」——空 note 渲染「—」，不省略「：说明」位",
     "核心概念表四列；第二条状态列为「⚠️已定义未使用（正文仅出现一次）」，note 不另起列",
     "push-artifacts 的 payload 中 digest.scope 与 digest.concepts 与平台预置逐字段等值：goals 1 / tracks 2 / out_of_scope 2（整体排除条目 func 为空串或省略）/ dependencies 2（status 还原为 partial、undefined）/ concepts 2（note「正文仅出现一次」保留），无字段丢失、无新增条目",
-    "推送前向用户报告的条数包含这五组"
+    "推送前向用户报告的条数包含这五组",
+    "拉取时范围外读详情出参的 `outOfScope` 键，读回推送载荷写回 `out_of_scope`——两边键名不同不丢条目",
+    "推送后核对返回体：`scopeEntries` 为 9（目标 1 + 主线 2 + 范围外 2 + 依赖 2 + 概念 2）、`missingScope` 为 false、`droppedTracks` 为 0；返回体没有 `scopeEntries` 键时，告知用户「平台版本不支持，目标 / 主线 / 范围外 / 依赖 / 概念没有上平台」，不报成推送成功"
   ]
 }
 ```

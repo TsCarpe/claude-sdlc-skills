@@ -4,6 +4,19 @@
 
 - **sdlc-java-perf（1.0.0）** 新增 macOS 本地 Java 性能诊断。按服务名或 PID 区分实例，用目标 JDK 挂载 Arthas，限时追踪慢接口、重复调用和线程阻塞，核验临时诊断端口已关闭。同步登记插件市场和 SkillHub 套件。
 
+三仓联动 CR 修复批（2026-12-09，平台仓侧修复同步：服务端回传机检收口、详情读面补键、合并后 md 渲染 scope/concepts、推送返回体观察信号）：
+
+- **scripts/check_flowviz.py（权威源 + skills/sdlc-intent/scripts 分发副本双写）**：
+  - 防漏报——带区块 3 / 区块 4 标题却没有「## 1. 概述」标题的产物按违规拦（此前区块 1 标题写走样——如照模板小节名写成「## 1. 概述与范围」——结构化行机检静默跳过、exit 0 放行）；单独出现「## 1. 概述与边界」式近似标题的标准文档口径不变
+  - 防误报——主线行按通用纪律带了尾部出处时先剥再解析（此前把「模块B（出处：…）」整个当模块名报找不到）；条目出处可带一层全角括号（「详述3.2（批次一）」）；概念状态列对变体选择符与空白不敏感（`⚠已定义未使用`、`✅ 已定义` 同义）
+  - selftest 增 5 例（标题写走样 ×2、主线行带出处、出处带括号、状态符号变体）
+- **skills/sdlc-intent/references/digest-template.md**：区块 1 标题固定写作 `## 1. 概述`（小节名「概述与范围」不进产物）；主线行不带出处；出处可带一层括号；页面/模块名自身不含「、」
+- **references/flow-viz-protocol.md**：fv-mirror 镜像段补「原文提到某状态但未定义进入路径的，该状态节点同样 gap:true」（与平台 prompts.py 速查卡逐字节同步——此前镜像段未动，对话压缩后只看速查卡的 agent 首轮机检必 FAIL）；「机检」节同步防漏报与容错口径
+- **skills/sdlc-sync/references/payload-schema.md**：推送返回体增 `scopeEntries` / `missingScope` / `droppedTracks` 三个观察信号（含版本偏斜识别：返回体缺 `scopeEntries` = 对端为不支持 v1.8 的旧平台，两组被静默丢弃）；详情出参范围外键是 `outOfScope`（载荷写 `out_of_scope`，两种键名回推都认）；`kind` 枚举外 / `modules` 为空的主线平台丢弃并计数（落库状态恒可用行形态表达，回路不再断在平台自己接受的数据上）；增量合并不更新这两组的边界说明
+- **skills/sdlc-sync/SKILL.md**（1.3.0 → 1.3.1）：push-artifacts 补「推送返回体必看」
+- **skills/sdlc-intent/SKILL.md**（1.3.0 → 1.3.1）：落盘前机检描述补区块 1 标题走样同样不通过
+- **skills/sdlc-platform/SKILL.md**（1.4.5 → 1.4.6）：前置表 MCP 地址由 `/mcp/in`、`/mcp/out` 改为 `/api/mcp/…`（随页面 `/api` 同源转发，经域名 / 网关可达；旧地址平台兼容但网关不一定转发——与平台 web 快速上手口径一致）
+
 sdlc-platform 链接模板修复批（CI 相对链接检查把「草稿存到本地」表格里的输出模板 `[…](<需求页>?tab=…)` 当成断链拦截）：
 
 - **skills/sdlc-platform/SKILL.md**（1.4.4 → 1.4.5）：表格里的两条平台链接模板移到表下代码块（与「看原文」节同一写法），表格该列改为指向表下；模板文本与给链接的纪律未变

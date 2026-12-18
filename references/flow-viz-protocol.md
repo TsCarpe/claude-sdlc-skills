@@ -94,7 +94,10 @@ kind 合法、id 唯一、边端点存在、无自环。`kind:"state"` 的块另
 避免级联误报）：缺 `type:"start"` 入口、入口无出边、状态自入口不可达且未标 `gap:true`——
 均为违规；不可达但标了 `gap:true` 的状态作为可达起点，其下游不连带报。`kind:"flow"` 不查闭环
 （流程图无入口节点约定）。同一脚本对 digest 产物（含「## 1. 概述」）另查区块 1 / 区块 3
-结构化行，形态与判定以 sdlc-intent 的 digest-template.md 区块 1/3 为准。
+结构化行，形态与判定以 sdlc-intent 的 digest-template.md 区块 1/3 为准；带区块 3 / 区块 4 标题
+却没有「## 1. 概述」标题的产物（区块 1 标题写走样）按违规拦，不静默跳过。结构化行机检对合规
+写法容错：条目出处可带一层全角括号；主线行带了尾部出处先剥再解析；概念状态列对变体选择符
+与空白不敏感（`⚠已定义未使用`、`✅ 已定义` 同义）。
 
 另有 WARN 级观察（stdout 提示、exit 0 不阻断）：块含 `lanes`/`lane` 字段（泳道已废弃，建议
 删除——渲染端一律普通流程图平铺）；状态机无终态（全部状态均有出边——协议没有终态字段，
@@ -105,6 +108,6 @@ kind 合法、id 唯一、边端点存在、无自环。`kind:"state"` 的块另
      两处内容必须逐字节同步，scripts/check_digest_mirror.py 跨仓比对（server 仓内另有 tests/test_flowviz_check.py 同口径守护；改任何一侧必须同步另一侧）。 -->
 <!-- fv-mirror-start -->
 5 业务主流程 flow-viz JSON 图（fenced 块语言标 flow-viz；kind:"flow"，节点 type step/decision/end、no 主链序号、src 条款级出处、gap:true=原文断点❓、note 附注、边 label 分支条件/dashed 虚线依赖；不使用泳道（lanes/lane 已废弃，残留机检 WARN）；长主链可 dir:"LR"；图题行加粗置于块上方：图 1：<流程名>（主流程），页面级流程续编号）｜
-6 状态机(每个带状态对象一张 kind:"state" JSON 图+流转边表；入口 type:"start" 节点，原文未定义入口时首边 label 带 ❓；自环不表达——原文自迁移/状态展示类写节点 note 或图后表；未定义流转 gap:true 入图并在边表以?行双呈现；图题固定 图 N：<对象名> 状态机——对象名是 states.obj 的唯一载体；边表：从|触发|至|出处)｜
+6 状态机(每个带状态对象一张 kind:"state" JSON 图+流转边表；入口 type:"start" 节点，原文未定义入口时首边 label 带 ❓；自环不表达——原文自迁移/状态展示类写节点 note 或图后表；未定义流转 gap:true 入图并在边表以?行双呈现；原文提到某状态但未定义其进入路径的，该状态节点同样 gap:true（机检拦「自入口不可达且未标 gap」，不得为过检删状态或自造进入边）；图题固定 图 N：<对象名> 状态机——对象名是 states.obj 的唯一载体；边表：从|触发|至|出处)｜
 flow-viz JSON 纪律（§5/§6 全部图，落盘前逐块复读，违反即返工）：单一 JSON 对象、键名固定、禁止注释与尾逗号、字符串双引号内中文直接写；id 全图唯一、边 from/to 必须指向已声明节点、无自环；节点 label 写短句（细则写 note 或图后表）、断点一律 gap:true（不手打 ❓ 进 label）、不写 lanes/lane 字段（泳道已废弃）；块过不了仓根 scripts/check_flowviz.py 机检即返工重写。
 <!-- fv-mirror-end -->

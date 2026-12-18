@@ -3,7 +3,7 @@ name: sdlc-sync
 description: "把需求、设计、用例这些文档在本地和团队平台之间同步：把平台上的需求分析、答复和定稿拉到本地，开发前把本地对齐到平台上的最终版；平台那边走不通时，也能从本地推上去。两边不一致时以平台为准。Syncs SDLC artifacts between local markdown and the authoritative web platform: submit (create the platform card), pull-artifacts, pull-dev-bundle, fallback pushes (push-artifacts / pull-answers / publish / push-cases), and bind (platform address + card reqId). Use when the user wants to 拉取产物到本地 / 同步 digest 到本地 / 拉开发包 / 推送产物到平台 / 发布标准文档 / 用例上平台. 触发词：同步平台、产物上平台、拉取产物、拉回答复、拉开发包、开发包对齐、用例登记、绑定需求卡、配平台地址、换绑、sdlc-sync. 用法：/sdlc-sync 子命令 需求名 [only:standard|design|cases|gate|intake]；bind 需求名 REQ-ID [--platform URL]"
 metadata:
   display-name: "SDLC·平台产物同步"
-  version: "1.3.0"
+  version: "1.3.1"
 ---
 
 # 产物同步桥（sdlc-sync）
@@ -123,6 +123,12 @@ metadata:
 - `doc`（可选，本地存在 `sdlc/<需求名>/intake/doc-*.json` 时推送）：先把 doc.media 逐个上传 `POST /api/requirements/<reqId>/media?name=…&mediaId=…`（raw bytes），再在 payload 顶层带 `doc:{blocks,media,source,generator,guard}`（含 guard，原样透传 intake/doc-*.json 顶层，不得手工增删改——平台按其做守恒终检）与各条目 `anchor`（由 `../sdlc-intent/scripts/resolve_anchors.py` 批量附加——脚本与 doc.json 均随 sdlc-intent 分发，单独安装 sdlc-sync 时该引用仅作来源说明、不依赖其存在，本条不生效）；上传/推送返回含 `docUpdated/missingMedia`
 
 `POST /api/requirements/<reqId>/artifacts`。
+
+**推送返回体必看**（三个 scope 观察信号，字段说明见 payload-schema）：
+
+- 返回体里**没有 `scopeEntries` 键** = 对端是不支持 v1.8 的旧平台——它按白名单落库，`digest.scope` 与 `digest.concepts` 被丢弃却照样返回 ok。告诉用户「这次推送的目标 / 主线 / 范围外 / 依赖 / 概念没有上平台，平台版本不支持」，不要报成推送成功。
+- `missingScope: true` = 本次载荷没带这两组（本地 digest 是旧形态）。确认过才推的照常汇报；没确认过就告知用户平台上对应页签内容已被清空，建议重跑 sdlc-intent 生成新形态 digest 后重推。
+- `droppedTracks > 0` = 有主线条目因 `kind` 不是 `main`/`side` 或 `modules` 为空被平台丢弃——向用户报出条数，回到 digest 区块 1 核对对应主线行。
 
 **红线**：
 - seq 是平台答复的唯一键，重推时不得改变已有问题的 seq；新增允许，删除需用户确认。
